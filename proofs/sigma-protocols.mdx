@@ -1,0 +1,254 @@
+---
+title: 'Sigma Protocols'
+description: 'Generic framework for zero-knowledge proofs of knowledge'
+---
+
+## Overview
+
+Sigma protocols are three-round, public-coin interactive protocols for proving knowledge of a witness. Bron Crypto provides a generic interface for implementing and composing sigma protocols with support for both interactive and non-interactive compilation.
+
+## Protocol Structure
+
+A sigma protocol follows this pattern:
+
+1. **Round 1 (Commitment)**: Prover computes commitment `a` and sends it to the verifier, stores internal state `s`
+2. **Round 2 (Challenge)**: Verifier samples random challenge `e` and sends it to the prover
+3. **Round 3 (Response)**: Prover computes response `z` using the witness and state, sends to verifier
+4. **Verification**: Verifier checks that the transcript `(a, e, z)` is valid
+
+## Interface
+
+The `Protocol` interface defines the core operations:
+
+```go pkg/proofs/sigma/sigma.go
+type Protocol[X Statement, W Witness, A Commitment, S State, Z Response] interface {
+    Name() Name
+    ComputeProverCommitment(statement X, witness W) (A, S, error)
+    ComputeProverResponse(statement X, witness W, commitment A, state S, challenge ChallengeBytes) (Z, error)
+    Verify(statement X, commitment A, challenge ChallengeBytes, response Z) error
+    RunSimulator(statement X, challenge ChallengeBytes) (A, Z, error)
+    SpecialSoundness() uint
+    SoundnessError() uint
+    GetChallengeBytesLength() int
+    ValidateStatement(statement X, witness W) error
+}
+```
+
+### Type Parameters
+
+- **Statement (X)**: Public statement being proven
+- **Witness (W)**: Secret witness known only to the prover
+- **Commitment (A)**: Prover's first message
+- **State (S)**: Prover's internal state between rounds
+- **Response (Z)**: Prover's response to the challenge
+
+## Interactive Execution
+
+### Prover Side
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/dlog/schnorr"
+    "github.com/bronlabs/bron-crypto/pkg/transcripts"
+)
+
+// Create protocol instance
+protocol, _ := schnorr.NewProtocol(generator, prng)
+statement := schnorr.NewStatement(publicKey)
+witness := schnorr.NewWitness(secretKey)
+
+// Initialize prover
+transcript := transcripts.New()
+prover, _ := sigma.NewProver(
+    sessionID,
+    transcript,
+    protocol,
+    statement,
+    witness,
+)
+
+// Round 1: Generate commitment
+commitment, _ := prover.Round1()
+// Send commitment to verifier, receive challenge
+
+// Round 3: Generate response
+response, _ := prover.Round3(challengeBytes)
+// Send response to verifier
+```
+
+### Verifier Side
+
+```go
+// Initialize verifier
+transcript := transcripts.New()
+verifier, _ := sigma.NewVerifier(
+    sessionID,
+    transcript,
+    protocol,
+    statement,
+    prng,
+)
+
+// Round 2: Sample challenge
+challenge, _ := verifier.Round2(commitment)
+// Send challenge to prover, receive response
+
+// Verify the proof
+err := verifier.Verify(response)
+if err != nil {
+    // Verification failed
+}
+```
+
+## Security Properties
+
+<AccordionGroup>
+  <Accordion title="Completeness">
+    An honest prover with a valid witness can always convince the verifier.
+  </Accordion>
+  
+  <Accordion title="Special Soundness">
+    Given multiple valid transcripts with the same commitment but different challenges, a witness can be extracted. The `SpecialSoundness()` method returns the minimum number of transcripts needed.
+  </Accordion>
+  
+  <Accordion title="Honest-Verifier Zero-Knowledge">
+    The verifier learns nothing beyond the validity of the statement. The `RunSimulator()` method can generate indistinguishable transcripts without knowing the witness.
+  </Accordion>
+</AccordionGroup>
+
+## Simulator
+
+The simulator is crucial for OR composition and proving zero-knowledge properties:
+
+```go
+// Generate a fake transcript without the witness
+commitment, response, _ := protocol.RunSimulator(statement, challenge)
+
+// The resulting (commitment, challenge, response) tuple is
+// statistically indistinguishable from a real proof
+```
+
+<Note>
+The simulator works by "rewinding" - it first generates a random response, then computes a commitment that makes the transcript valid.
+</Note>
+
+## Soundness Parameters
+
+### Statistical Security (Interactive)
+
+For interactive protocols, the soundness error must be at least `base.StatisticalSecurityBits` (80 bits):
+
+```go
+if sigmaProtocol.SoundnessError() < base.StatisticalSecurityBits {
+    return ErrInvalidArgument.WithMessage(
+        "soundness (%d) is too low (below %d)",
+        s, base.StatisticalSecurityBits,
+    )
+}
+```
+
+### Computational Security (Non-Interactive)
+
+For non-interactive proofs (after compilation), the soundness error must be at least `base.ComputationalSecurityBits` (128 bits).
+
+## Maurer-Style Protocols
+
+For protocols based on group homomorphisms, Bron Crypto provides the `MaurerProtocol` interface:
+
+```go pkg/proofs/sigma/maurer.go
+type MaurerProtocol[
+    I algebra.GroupElement[I],
+    P algebra.GroupElement[P],
+    X MaurerStatement[I],
+    W MaurerWitness[P],
+    A MaurerStatement[I],
+    S MaurerState[P],
+    Z MaurerResponse[P],
+] interface {
+    Protocol[X, W, A, S, Z]
+    PreImageGroup() algebra.FiniteGroup[P]
+    ImageGroup() algebra.FiniteGroup[I]
+    Phi() OneWayHomomorphism[I, P]
+    Anchor() Anchor[I, P]
+}
+```
+
+This abstraction allows proving statements about one-way homomorphisms like:
+- Discrete logarithm (Schnorr protocol)
+- Okamoto protocol (double discrete log)
+- Pedersen commitment opening
+
+## Built-in Protocols
+
+Bron Crypto includes several implemented sigma protocols:
+
+<CardGroup cols={2}>
+  <Card title="Schnorr" icon="key" href="/api/proofs">
+    Prove knowledge of discrete logarithm: `X = g^w`
+  </Card>
+  
+  <Card title="Okamoto" icon="lock" href="/api/proofs">
+    Prove knowledge of two discrete logs: `X = g^w₁ · h^w₂`
+  </Card>
+  
+  <Card title="Batch Schnorr" icon="layer-group">
+    Batch proof for multiple discrete logs with same witness
+  </Card>
+  
+  <Card title="Paillier Range" icon="chart-line">
+    Range proofs for Paillier-encrypted values
+  </Card>
+</CardGroup>
+
+## Example: Schnorr Protocol
+
+The Schnorr protocol proves knowledge of `w` such that `X = g^w`:
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/base/algebra/secp256k1"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/dlog/schnorr"
+)
+
+// Setup
+group := secp256k1.NewGroup()
+generator := group.Generator()
+prng := rand.Reader
+
+// Create protocol
+protocol, _ := schnorr.NewProtocol(generator, prng)
+
+// Create statement and witness
+secretKey := group.ScalarRandom(prng)
+publicKey := generator.ScalarOp(secretKey)
+
+statement := schnorr.NewStatement(publicKey)
+witness := schnorr.NewWitness(secretKey)
+
+// The protocol can now be used interactively or compiled to non-interactive
+```
+
+## Warning
+
+<Warning>
+Treat compositions and compilers with care! Not all programmatically allowed combinations are secure or preserve the security of the larger protocol. Always consult cryptographic literature for the specific composition you need.
+</Warning>
+
+## References
+
+- **[CDS94]** Cramer, Damgård, Schoenmakers. "Proofs of Partial Knowledge and Simplified Design of Witness Hiding Protocols" (OR composition)
+- **[Sch25]** Berry Schoenmakers. "Cryptographic Protocols" lecture notes
+- Package: `github.com/bronlabs/bron-crypto/pkg/proofs/sigma`
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Compilers" icon="gear" href="/proofs/compilers">
+    Convert to non-interactive proofs with Fiat-Shamir and Fischlin
+  </Card>
+  
+  <Card title="Composition" icon="puzzle-piece" href="/proofs/composition">
+    Combine protocols with AND and OR composition
+  </Card>
+</CardGroup>

@@ -1,0 +1,172 @@
+---
+title: 'Threshold Signatures Overview'
+description: 'Introduction to threshold signature schemes in Bron Crypto'
+icon: 'share-nodes'
+---
+
+## Introduction
+
+Threshold signatures enable multiple parties to collaboratively sign a message without any single party having access to the complete private key. The secret key is distributed across `n` parties using secret sharing, where any qualified subset (threshold `t`) can produce valid signatures.
+
+<Note>
+  All threshold signing protocols in Bron Crypto are **stateless** by design. Orchestration, networking, and establishing broadcast channels are outside the scope of this library.
+</Note>
+
+## Supported Protocols
+
+Bron Crypto implements three threshold signature schemes, each based on different cryptographic assumptions:
+
+<CardGroup cols={3}>
+  <Card title="Threshold Schnorr" icon="signature" href="/threshold-signatures/tschnorr">
+    Lindell22 implementation for EdDSA-compatible signatures
+  </Card>
+  <Card title="Threshold ECDSA" icon="ellipsis" href="/threshold-signatures/tecdsa">
+    DKLs23 and Lindell17 protocols for secp256k1/secp256r1
+  </Card>
+  <Card title="Threshold BLS" icon="link" href="/threshold-signatures/tbls">
+    Boldyreva02 for pairing-based signatures with aggregation
+  </Card>
+</CardGroup>
+
+## Core Concepts
+
+### Shards
+
+Each participant holds a **shard** containing:
+- A secret share of the private key
+- Public material (verification vector, access structure, public key)
+- Protocol-specific auxiliary information
+
+```go
+type Shard[PK, S, AC] interface {
+    Share() S
+    PublicKey() PK
+    AccessStructure() AC
+}
+```
+
+### Access Structures
+
+Define which subsets of parties are authorized to produce valid signatures:
+
+- **Threshold**: Requires at least `t` out of `n` parties
+- **Unanimity**: Requires all parties in the quorum
+
+The access structure is verified during signing to ensure the quorum is qualified.
+
+### Signing Workflow
+
+<Steps>
+  <Step title="Setup">
+    Distribute key shares using DKG (Distributed Key Generation) or a trusted dealer
+  </Step>
+  <Step title="Session Initialization">
+    Create a signing session with a unique session ID and quorum
+  </Step>
+  <Step title="Round Execution">
+    Execute protocol rounds, exchanging messages between participants
+  </Step>
+  <Step title="Aggregation">
+    Combine partial signatures into a complete threshold signature
+  </Step>
+</Steps>
+
+## Protocol Comparison
+
+| Feature | Threshold Schnorr | Threshold ECDSA | Threshold BLS |
+|---------|------------------|-----------------|---------------|
+| **Reference** | [Lindell22](https://eprint.iacr.org/2022/374) | [DKLs23](https://eprint.iacr.org/2023/765), [Lindell17](https://eprint.iacr.org/2017/552) | [Boldyreva02](https://link.springer.com/chapter/10.1007/3-540-36288-6_3) |
+| **Rounds** | 3 | 5-7 (variant dependent) | 1 |
+| **Signature Size** | 64 bytes | 64-65 bytes | 48-96 bytes (curve dependent) |
+| **Compatible With** | Ed25519, secp256k1 | secp256k1, secp256r1 | BLS12-381, BN254 |
+| **Special Features** | MPC-friendly variants | Multiple OT strategies | Signature aggregation |
+
+## Security Considerations
+
+<Warning>
+  This library is **not fully side-channel resistant**. It builds on side-channel resistant primitives (elliptic curves from fiat-cryptography, constant-time big integers from saferith), but higher-level protocols may leak information through timing or memory access patterns.
+</Warning>
+
+### Audit Status
+
+All threshold signing packages and their dependencies have been audited by **Trail of Bits**. The audit report is available in the [`audits/`](https://github.com/bronlabs/bron-crypto/tree/main/audits) directory.
+
+### Session IDs
+
+Each signing session requires a unique session ID (`network.SID`) to prevent replay attacks and ensure protocol security. Session IDs are incorporated into transcript hashing and domain separation.
+
+## Common Types
+
+### Sharing ID
+
+```go
+type ID uint64  // pkg/mpc/sharing
+```
+
+Identifies a party in the secret sharing scheme. IDs start from 1.
+
+### Quorum
+
+```go
+type Quorum interface {
+    Contains(id sharing.ID) bool
+    Size() int
+    List() []sharing.ID
+}
+```
+
+Represents the set of parties participating in a signing session.
+
+### Session Context
+
+```go
+type Context struct {  // pkg/mpc/session
+    SessionID() network.SID
+    HolderID() sharing.ID
+    Quorum() network.Quorum
+    Transcript() transcripts.Transcript
+}
+```
+
+Provides session-scoped information and transcript for Fiat-Shamir challenges.
+
+## Key Generation
+
+Bron Crypto supports two approaches for generating key shares:
+
+### Distributed Key Generation (DKG)
+
+Parties collaboratively generate shares without a trusted dealer:
+
+- **Gennaro DKG**: Used for Threshold Schnorr
+- **Protocol-specific DKG**: Available for DKLs23 and Lindell17
+
+### Trusted Dealer
+
+A trusted party generates and distributes shares:
+
+```go
+// Available for all protocols
+dealer.TrustedDealerKeygen(threshold, n, prng)
+```
+
+<Note>
+  The trusted dealer approach is simpler but requires trusting a single entity during setup. Use DKG for trustless key generation.
+</Note>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Threshold Schnorr" icon="signature" href="/threshold-signatures/tschnorr">
+    Learn about the Lindell22 Schnorr protocol
+  </Card>
+  <Card title="Threshold ECDSA" icon="ellipsis" href="/threshold-signatures/tecdsa">
+    Explore DKLs23 and Lindell17 ECDSA protocols
+  </Card>
+  <Card title="Threshold BLS" icon="link" href="/threshold-signatures/tbls">
+    Discover the Boldyreva02 BLS protocol
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/mpc/tsig">
+    Browse the complete API documentation
+  </Card>
+</CardGroup>

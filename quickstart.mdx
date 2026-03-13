@@ -1,80 +1,508 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: Quick Start
+description: Get started with bron-crypto by building a working cryptographic commitment example
 ---
 
-## Get started in three steps
+## Overview
 
-Get your documentation site running locally and make your first customization.
+This guide demonstrates how to use bron-crypto by building a complete working example using Pedersen commitments. You'll learn how to:
 
-### Step 1: Set up your local environment
+- Set up cryptographic primitives (curves and fields)
+- Create and verify commitments
+- Leverage homomorphic properties
+- Work with multiple cryptographic curves
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
+## Prerequisites
+
+Before starting, make sure you have:
+
+- Completed the [installation guide](/installation)
+- Basic understanding of Go programming
+- Familiarity with cryptographic concepts (recommended but not required)
+
+## Your First Commitment
+
+Let's create a simple program that commits to a secret value and later reveals it.
+
+<Steps>
+  <Step title="Create a New Project">
+    Set up a new Go module:
+
+    ```bash
+    mkdir bron-demo
+    cd bron-demo
+    go mod init example.com/bron-demo
+    go get github.com/bronlabs/bron-crypto
+    ```
+  </Step>
+
+  <Step title="Write the Code">
+    Create a file named `main.go`:
+
+    ```go main.go
+    package main
+
+    import (
+        "fmt"
+        "log"
+
+        "github.com/bronlabs/bron-crypto/pkg/base/curves/k256"
+        "github.com/bronlabs/bron-crypto/pkg/base/prng/pcg"
+        "github.com/bronlabs/bron-crypto/pkg/commitments/pedersen"
+    )
+
+    func main() {
+        // Initialize curve and field
+        curve := k256.NewCurve()
+        field := k256.NewScalarField()
+        
+        // Create commitment key with two independent generators
+        g := curve.Generator()
+        h, err := curve.Hash([]byte("pedersen-demo"))
+        if err != nil {
+            log.Fatal(err)
+        }
+
+        key, err := pedersen.NewCommitmentKey(g, h)
+        if err != nil {
+            log.Fatal(err)
+        }
+
+        // Create the commitment scheme
+        scheme, err := pedersen.NewScheme(key)
+        if err != nil {
+            log.Fatal(err)
+        }
+
+        // Commit to a secret value
+        secretValue := field.FromUint64(42)
+        message := pedersen.NewMessage(secretValue)
+
+        committer, err := scheme.Committer()
+        if err != nil {
+            log.Fatal(err)
+        }
+
+        commitment, witness, err := committer.Commit(message, pcg.NewRandomised())
+        if err != nil {
+            log.Fatal(err)
+        }
+
+        fmt.Println("✅ Successfully created commitment to secret value!")
+
+        // Verify the commitment
+        verifier, err := scheme.Verifier()
+        if err != nil {
+            log.Fatal(err)
+        }
+
+        err = verifier.Verify(commitment, message, witness)
+        if err != nil {
+            log.Fatal("Verification failed:", err)
+        }
+
+        fmt.Println("✅ Commitment verified successfully!")
+    }
+    ```
+  </Step>
+
+  <Step title="Run the Program">
+    ```bash
+    go run main.go
+    ```
+
+    You should see:
+    ```
+    ✅ Successfully created commitment to secret value!
+    ✅ Commitment verified successfully!
+    ```
+  </Step>
+</Steps>
+
+## Understanding the Code
+
+Let's break down what each part does:
+
+### 1. Curve and Field Setup
+
+```go
+curve := k256.NewCurve()      // secp256k1 elliptic curve (Bitcoin curve)
+field := k256.NewScalarField() // Scalar field for the curve
+```
+
+Bron-crypto uses elliptic curves for cryptographic operations. The k256 curve (secp256k1) is the same curve used by Bitcoin and Ethereum.
+
+### 2. Commitment Key
+
+```go
+g := curve.Generator()
+h, err := curve.Hash([]byte("pedersen-demo"))
+key, err := pedersen.NewCommitmentKey(g, h)
+```
+
+Pedersen commitments require two independent group generators `g` and `h`. The security relies on the discrete log relationship between them being unknown.
+
+### 3. Commit to a Value
+
+```go
+secretValue := field.FromUint64(42)
+message := pedersen.NewMessage(secretValue)
+commitment, witness, err := committer.Commit(message, pcg.NewRandomised())
+```
+
+The commitment hides the secret value using random blinding. The `witness` is the randomness used, which you'll need to open the commitment later.
+
+### 4. Verification
+
+```go
+err = verifier.Verify(commitment, message, witness)
+```
+
+Verification checks that the commitment was correctly formed for the given message and witness.
+
+## Advanced Example: Homomorphic Properties
+
+Pedersen commitments are homomorphic, meaning you can perform operations on committed values without revealing them.
+
+<CodeGroup>
+```go Addition
+package main
+
+import (
+    "fmt"
+    "log"
+
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/k256"
+    "github.com/bronlabs/bron-crypto/pkg/base/prng/pcg"
+    "github.com/bronlabs/bron-crypto/pkg/commitments/pedersen"
+)
+
+func main() {
+    // Setup (same as before)
+    curve := k256.NewCurve()
+    field := k256.NewScalarField()
+    g := curve.Generator()
+    h, _ := curve.Hash([]byte("pedersen-demo"))
+    key, _ := pedersen.NewCommitmentKey(g, h)
+    scheme, _ := pedersen.NewScheme(key)
+    committer, _ := scheme.Committer()
+    verifier, _ := scheme.Verifier()
+
+    // Commit to two values
+    m1 := pedersen.NewMessage(field.FromUint64(10))
+    m2 := pedersen.NewMessage(field.FromUint64(20))
+
+    c1, w1, _ := committer.Commit(m1, pcg.NewRandomised())
+    c2, w2, _ := committer.Commit(m2, pcg.NewRandomised())
+
+    // Add the commitments: C(10) + C(20) = C(30)
+    c3 := c1.Op(c2)
+    m3 := m1.Add(m2)
+    w3 := w1.Add(w2)
+
+    // Verify the sum
+    err := verifier.Verify(c3, m3, w3)
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    fmt.Println("✅ Homomorphic addition verified: C(10) + C(20) = C(30)")
+}
+```
+
+```go Scalar Multiplication
+package main
+
+import (
+    "fmt"
+    "log"
+
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/k256"
+    "github.com/bronlabs/bron-crypto/pkg/base/prng/pcg"
+    "github.com/bronlabs/bron-crypto/pkg/commitments/pedersen"
+)
+
+func main() {
+    // Setup
+    curve := k256.NewCurve()
+    field := k256.NewScalarField()
+    g := curve.Generator()
+    h, _ := curve.Hash([]byte("pedersen-demo"))
+    key, _ := pedersen.NewCommitmentKey(g, h)
+    scheme, _ := pedersen.NewScheme(key)
+    committer, _ := scheme.Committer()
+    verifier, _ := scheme.Verifier()
+
+    // Commit to a value
+    m := pedersen.NewMessage(field.FromUint64(10))
+    c, w, _ := committer.Commit(m, pcg.NewRandomised())
+
+    // Multiply commitment by scalar: 3 * C(10) = C(30)
+    scalar := pedersen.NewMessage(field.FromUint64(3))
+    cScaled := c.ScalarOp(scalar)
+
+    mScaled := pedersen.NewMessage(field.FromUint64(30))
+    wScaled, _ := pedersen.NewWitness(w.Value().Mul(scalar.Value()))
+
+    // Verify
+    err := verifier.Verify(cScaled, mScaled, wScaled)
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    fmt.Println("✅ Scalar multiplication verified: 3 * C(10) = C(30)")
+}
+```
+
+```go Re-randomization
+package main
+
+import (
+    "fmt"
+    "log"
+
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/k256"
+    "github.com/bronlabs/bron-crypto/pkg/base/prng/pcg"
+    "github.com/bronlabs/bron-crypto/pkg/commitments/pedersen"
+)
+
+func main() {
+    // Setup
+    curve := k256.NewCurve()
+    field := k256.NewScalarField()
+    g := curve.Generator()
+    h, _ := curve.Hash([]byte("pedersen-demo"))
+    key, _ := pedersen.NewCommitmentKey(g, h)
+    scheme, _ := pedersen.NewScheme(key)
+    committer, _ := scheme.Committer()
+    verifier, _ := scheme.Verifier()
+
+    // Create initial commitment
+    message := pedersen.NewMessage(field.FromUint64(42))
+    c1, w1, _ := committer.Commit(message, pcg.NewRandomised())
+
+    // Re-randomize the commitment (hide the fact that it's the same value)
+    c2, r, _ := c1.ReRandomise(key, pcg.NewRandomised())
+
+    // The new witness is the old witness plus the randomization factor
+    w2 := w1.Add(r)
+
+    // Both commitments are to the same message, but look different
+    fmt.Printf("Original and re-randomized commitments are different: %v\n", 
+               !c1.Equal(c2))
+
+    // Both verify with the same message
+    if verifier.Verify(c1, message, w1) == nil &&
+       verifier.Verify(c2, message, w2) == nil {
+        fmt.Println("✅ Both commitments verify to the same message!")
+    }
+}
+```
+</CodeGroup>
+
+## Using Different Curves
+
+Bron-crypto supports multiple elliptic curves. Here's how to use BLS12-381:
+
+```go
+package main
+
+import (
+    "fmt"
+    "log"
+
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/pairable/bls12381"
+    "github.com/bronlabs/bron-crypto/pkg/base/prng/pcg"
+    "github.com/bronlabs/bron-crypto/pkg/commitments/pedersen"
+)
+
+func main() {
+    // Use BLS12-381 curve instead of k256
+    curve := bls12381.NewG1()
+    field := bls12381.NewScalarField()
+
+    g := curve.Generator()
+    h, _ := curve.Hash([]byte("bls12381-demo"))
     
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    key, _ := pedersen.NewCommitmentKey(g, h)
+    scheme, _ := pedersen.NewScheme(key)
+    committer, _ := scheme.Committer()
+    verifier, _ := scheme.Verifier()
 
-### Step 2: Deploy your changes
+    message := pedersen.NewMessage(field.FromUint64(42))
+    commitment, witness, _ := committer.Commit(message, pcg.NewRandomised())
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    err := verifier.Verify(commitment, message, witness)
+    if err != nil {
+        log.Fatal(err)
+    }
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    fmt.Println("✅ BLS12-381 commitment verified!")
+}
+```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+## Supported Curves
 
-### Step 3: Go live
-
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
-
-## Next steps
-
-Now that you have your docs running, explore these key features:
+Bron-crypto provides implementations for several curves:
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="k256 (secp256k1)" icon="bitcoin">
+    Used by Bitcoin and Ethereum. Excellent performance and wide adoption.
+    ```go
+    curve := k256.NewCurve()
+    ```
+  </Card>
+  <Card title="P-256 (secp256r1)" icon="shield">
+    NIST standard curve. Widely supported in enterprise environments.
+    ```go
+    curve := p256.NewCurve()
+    ```
+  </Card>
+  <Card title="BLS12-381" icon="key">
+    Pairing-friendly curve for advanced protocols. Used in Ethereum 2.0.
+    ```go
+    curve := bls12381.NewG1()
+    ```
+  </Card>
+  <Card title="Edwards25519" icon="lock">
+    Fast and secure curve with built-in protection against timing attacks.
+    ```go
+    curve := edwards25519.NewCurve()
+    ```
+  </Card>
 </CardGroup>
 
+## Best Practices
+
+<Warning>
+Never reuse randomness when creating commitments! Always use a fresh PRNG for each commitment:
+```go
+commitment, witness, err := committer.Commit(message, pcg.NewRandomised())
+```
+</Warning>
+
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+**Secure Randomness**: The library uses PCG for general randomness and provides cryptographically secure PRNGs in the `pkg/base/prng/csprng` package when needed.
 </Note>
+
+### Do's and Don'ts
+
+✅ **Do:**
+- Use `pcg.NewRandomised()` for fresh randomness in production
+- Store witnesses securely if you need to open commitments later
+- Verify that commitments and witnesses are non-nil before use
+- Use the correct curve for your application's security requirements
+
+❌ **Don't:**
+- Reuse witnesses across multiple commitments
+- Commit to zero values in sensitive contexts without understanding implications
+- Share witnesses unless you intend to reveal the committed value
+- Use deterministic randomness in production (except for testing)
+
+## Real-World Example: Two-Party Coin Flip
+
+Here's a practical example of using commitments for a fair coin flip protocol:
+
+```go
+package main
+
+import (
+    "fmt"
+    "log"
+
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/k256"
+    "github.com/bronlabs/bron-crypto/pkg/base/prng/pcg"
+    "github.com/bronlabs/bron-crypto/pkg/commitments/pedersen"
+)
+
+func main() {
+    // Setup
+    curve := k256.NewCurve()
+    field := k256.NewScalarField()
+    g := curve.Generator()
+    h, _ := curve.Hash([]byte("coinflip"))
+    key, _ := pedersen.NewCommitmentKey(g, h)
+    scheme, _ := pedersen.NewScheme(key)
+    committer, _ := scheme.Committer()
+    verifier, _ := scheme.Verifier()
+
+    // Party A chooses a random bit and commits to it
+    partyAChoice := field.FromUint64(0) // 0 = heads, 1 = tails
+    partyAMessage := pedersen.NewMessage(partyAChoice)
+    commitment, witness, _ := committer.Commit(partyAMessage, pcg.NewRandomised())
+
+    fmt.Println("Party A commits to their choice...")
+
+    // Party B chooses their bit (after seeing A's commitment)
+    partyBChoice := field.FromUint64(1)
+    fmt.Println("Party B chooses their bit...")
+
+    // Party A reveals their choice
+    fmt.Println("Party A reveals their choice...")
+    err := verifier.Verify(commitment, partyAMessage, witness)
+    if err != nil {
+        log.Fatal("Party A cheated!")
+    }
+
+    // XOR the choices to get the result
+    result := partyAChoice.Add(partyBChoice)
+    if result.Equal(field.FromUint64(0)) || result.Equal(field.FromUint64(2)) {
+        fmt.Println("🪙 Result: HEADS")
+    } else {
+        fmt.Println("🪙 Result: TAILS")
+    }
+
+    fmt.Println("✅ Fair coin flip completed!")
+}
+```
+
+## Next Steps
+
+Now that you understand the basics, explore more advanced features:
+
+<CardGroup cols={2}>
+  <Card title="Threshold Signatures" icon="users" href="/threshold-signatures/overview">
+    Learn about multi-party threshold signature protocols
+  </Card>
+  <Card title="Zero-Knowledge Proofs" icon="eye-slash" href="/proofs/sigma-protocols">
+    Build privacy-preserving applications with ZK proofs
+  </Card>
+  <Card title="Commitment Schemes" icon="lock" href="/primitives/commitments">
+    Explore all available commitment schemes
+  </Card>
+  <Card title="API Reference" icon="book" href="https://pkg.go.dev/github.com/bronlabs/bron-crypto">
+    Complete API documentation
+  </Card>
+</CardGroup>
+
+## Common Issues
+
+### "undefined: pcg" or Import Errors
+
+Make sure you've imported the required packages:
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/k256"
+    "github.com/bronlabs/bron-crypto/pkg/base/prng/pcg"
+    "github.com/bronlabs/bron-crypto/pkg/commitments/pedersen"
+)
+```
+
+### CGO Build Errors
+
+If you see CGO-related errors, ensure you've completed the [installation guide](/installation) and BoringSSL is built correctly.
+
+### Verification Always Fails
+
+Common causes:
+- Using the wrong witness with a commitment
+- Modifying the message after commitment
+- Using a different key for verification than commitment
+
+## Getting Help
+
+- **API Documentation**: [pkg.go.dev/github.com/bronlabs/bron-crypto](https://pkg.go.dev/github.com/bronlabs/bron-crypto)
+- **Source Code**: [github.com/bronlabs/bron-crypto](https://github.com/bronlabs/bron-crypto)
+- **Security Issues**: See [SECURITY.md](https://github.com/bronlabs/bron-crypto/blob/main/SECURITY.md)
+- **Formal Specification**: Available in the `docs/` directory of the repository

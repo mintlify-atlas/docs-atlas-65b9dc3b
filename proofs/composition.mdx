@@ -1,0 +1,537 @@
+---
+title: 'Sigma Protocol Composition'
+description: 'Combine sigma protocols to prove complex statements with AND and OR logic'
+---
+
+## Overview
+
+Composition allows combining multiple sigma protocols to prove more complex statements:
+
+- **AND Composition**: Prove knowledge of witnesses for **all** statements simultaneously
+- **OR Composition**: Prove knowledge of a witness for **at least one** statement
+
+Both compositions preserve the sigma protocol structure and can be further compiled to non-interactive proofs.
+
+## AND Composition
+
+AND composition proves knowledge of valid witnesses for all `n` statements: `(x₀, w₀) ∧ (x₁, w₁) ∧ ... ∧ (xₙ₋₁, wₙ₋₁)`.
+
+### How It Works
+
+1. **Same challenge for all branches**: The verifier sends a single challenge `e`
+2. **Parallel execution**: All sub-protocols use the same challenge
+3. **All must verify**: Every branch's transcript must be accepting
+
+```mermaid
+sequenceDiagram
+    participant P as Prover
+    participant V as Verifier
+    
+    Note over P: Has witnesses w₀, w₁, w₂
+    P->>V: a₀, a₁, a₂ (commitments)
+    V->>P: e (single challenge)
+    Note over P: Compute z₀, z₁, z₂ using same e
+    P->>V: z₀, z₁, z₂ (responses)
+    Note over V: Verify all transcripts
+```
+
+### Usage
+
+```go pkg/proofs/sigma/compose/sigand/
+import "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compose/sigand"
+
+// n-way AND composition (same protocol)
+andProtocol, _ := sigand.Compose(schnorrProtocol, 3)
+
+// Create composed statements and witnesses
+statement := sigand.ComposeStatements(x0, x1, x2)
+witness := sigand.ComposeWitnesses(w0, w1, w2)  // ALL must be valid
+
+// Use like any sigma protocol
+prover, _ := sigma.NewProver(sessionID, transcript, andProtocol, statement, witness)
+commitment, _ := prover.Round1()
+```
+
+### API Reference
+
+```go
+// Compose creates an n-way AND composition
+func Compose[X, W, A, S, Z](
+    p sigma.Protocol[X, W, A, S, Z],
+    count uint,
+) (sigma.Protocol[
+    Statement[X],
+    Witness[W],
+    Commitment[A],
+    State[S],
+    Response[Z],
+], error)
+
+// Helper functions for creating composed types
+func ComposeStatements[X sigma.Statement](statements ...X) Statement[X]
+func ComposeWitnesses[W sigma.Witness](witnesses ...W) Witness[W]
+```
+
+### Statement and Witness Types
+
+```go
+// Statement is a slice of individual statements
+type Statement[X sigma.Statement] []X
+
+// Witness is a slice of individual witnesses
+// Every witness must be valid for its corresponding statement
+type Witness[W sigma.Witness] []W
+
+// Commitment contains commitments for all branches
+type Commitment[A sigma.Commitment] []A
+
+// Response contains responses for all branches
+type Response[Z sigma.Response] []Z
+```
+
+### Complete Example
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/base/algebra/secp256k1"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/dlog/schnorr"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compose/sigand"
+)
+
+func proveMultipleKeys() {
+    group := secp256k1.NewGroup()
+    g := group.Generator()
+    
+    // Create base protocol
+    schnorrProto, _ := schnorr.NewProtocol(g, prng)
+    
+    // AND composition for 3 statements
+    andProto, _ := sigand.Compose(schnorrProto, 3)
+    
+    // Generate 3 key pairs
+    sk0 := group.ScalarRandom(prng)
+    pk0 := g.ScalarOp(sk0)
+    
+    sk1 := group.ScalarRandom(prng)
+    pk1 := g.ScalarOp(sk1)
+    
+    sk2 := group.ScalarRandom(prng)
+    pk2 := g.ScalarOp(sk2)
+    
+    // Compose statements and witnesses
+    statement := sigand.ComposeStatements(
+        schnorr.NewStatement(pk0),
+        schnorr.NewStatement(pk1),
+        schnorr.NewStatement(pk2),
+    )
+    
+    witness := sigand.ComposeWitnesses(
+        schnorr.NewWitness(sk0),
+        schnorr.NewWitness(sk1),
+        schnorr.NewWitness(sk2),
+    )
+    
+    // Prove knowledge of all three secret keys
+    prover, _ := sigma.NewProver(
+        sessionID,
+        transcript,
+        andProto,
+        statement,
+        witness,
+    )
+    
+    commitment, _ := prover.Round1()
+    // ... continue with protocol execution
+}
+```
+
+### Cartesian Composition
+
+For composing **different protocol types**, use `CartesianCompose`:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compose/sigand"
+
+// Compose Schnorr AND Okamoto protocols
+andProto := sigand.CartesianCompose(schnorrProtocol, okamotoProtocol)
+
+// Now prove knowledge of both a Schnorr witness AND an Okamoto witness
+```
+
+## OR Composition
+
+OR composition proves knowledge of a witness for **at least one** of `n` statements: `(x₀, w₀) ∨ (x₁, w₁) ∨ ... ∨ (xₙ₋₁, wₙ₋₁)`, without revealing which one.
+
+### How It Works
+
+1. **XOR constraint**: Challenges satisfy `e₀ ⊕ e₁ ⊕ ... ⊕ eₙ₋₁ = e` (verifier's challenge)
+2. **Real + simulated**: Prover runs real protocol for known witness, simulates others
+3. **Witness indistinguishability**: Verifier cannot determine which branch is real
+
+```mermaid
+sequenceDiagram
+    participant P as Prover
+    participant V as Verifier
+    
+    Note over P: Has witness w₁ only
+    Note over P: Simulate a₀, z₀ for branch 0
+    Note over P: Real commitment a₁ for branch 1
+    Note over P: Simulate a₂, z₂ for branch 2
+    P->>V: a₀, a₁, a₂
+    V->>P: e (challenge)
+    Note over P: e₀ ⊕ e₁ ⊕ e₂ = e
+    Note over P: e₁ computed, e₀ and e₂ random
+    P->>V: (e₀, z₀), (e₁, z₁), (e₂, z₂)
+    Note over V: Check XOR constraint
+    Note over V: Verify all transcripts
+```
+
+### Usage
+
+```go pkg/proofs/sigma/compose/sigor/
+import "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compose/sigor"
+
+// n-way OR composition (requires PRNG for simulation)
+orProtocol, _ := sigor.Compose(schnorrProtocol, 3, prng)
+
+// Create composed statement and witness
+statement := sigor.ComposeStatements(x0, x1, x2)
+witness := sigor.NewWitness(w1)  // Only need ONE valid witness
+
+// The prover will prove knowledge of w1 without revealing it's for statement x1
+prover, _ := sigma.NewProver(sessionID, transcript, orProtocol, statement, witness)
+commitment, _ := prover.Round1()
+```
+
+### API Reference
+
+```go
+// Compose creates an n-way OR composition
+func Compose[X, W, A, S, Z](
+    p sigma.Protocol[X, W, A, S, Z],
+    count uint,
+    prng io.Reader,
+) (sigma.Protocol[
+    Statement[X],
+    Witness[W],
+    Commitment[A],
+    *State[S, Z],
+    *Response[Z],
+], error)
+
+// Helper functions
+func ComposeStatements[X sigma.Statement](statements ...X) Statement[X]
+func NewWitness[W sigma.Witness](witness W) Witness[W]
+```
+
+### Statement and Witness Types
+
+```go
+// Statement is a slice of n sub-statements
+type Statement[X sigma.Statement] []X
+
+// Witness wraps a single witness (only one needed)
+type Witness[W sigma.Witness] struct {
+    v W
+}
+
+// Response contains challenges and responses for all branches
+type Response[Z sigma.Response] struct {
+    E [][]byte  // Challenges (must XOR to verifier's challenge)
+    Z []Z       // Responses
+}
+
+// State tracks which branch is real and simulated data
+type State[S sigma.State, Z sigma.Response] struct {
+    B uint      // Index of the true branch
+    S []S       // Prover states (only S[B] is real)
+    E [][]byte  // Simulated challenges
+    Z []Z       // Simulated responses
+}
+```
+
+### Complete Example
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/proofs/dlog/schnorr"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compose/sigor"
+)
+
+func proveOneOfThree() {
+    group := secp256k1.NewGroup()
+    g := group.Generator()
+    
+    // Create base protocol
+    schnorrProto, _ := schnorr.NewProtocol(g, prng)
+    
+    // OR composition for 3 statements
+    orProto, _ := sigor.Compose(schnorrProto, 3, prng)
+    
+    // Create 3 public keys (prover only knows sk1)
+    pk0 := g.ScalarOp(group.ScalarRandom(prng))  // Don't know this
+    
+    sk1 := group.ScalarRandom(prng)              // Know this one!
+    pk1 := g.ScalarOp(sk1)
+    
+    pk2 := g.ScalarOp(group.ScalarRandom(prng))  // Don't know this
+    
+    // Compose statements
+    statement := sigor.ComposeStatements(
+        schnorr.NewStatement(pk0),
+        schnorr.NewStatement(pk1),
+        schnorr.NewStatement(pk2),
+    )
+    
+    // Witness for the one we know (pk1)
+    witness := sigor.NewWitness(schnorr.NewWitness(sk1))
+    
+    // Prove knowledge of at least one secret key
+    // (without revealing it's sk1)
+    prover, _ := sigma.NewProver(
+        sessionID,
+        transcript,
+        orProto,
+        statement,
+        witness,
+    )
+    
+    commitment, _ := prover.Round1()
+    // ... continue with protocol execution
+}
+```
+
+### Cartesian Composition
+
+For composing **different protocol types**:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compose/sigor"
+
+// Prove knowledge of Schnorr witness OR Okamoto witness
+orProto := sigor.CartesianCompose(schnorrProtocol, okamotoProtocol, prng)
+
+// Only need witness for one of them
+```
+
+## Security Considerations
+
+### AND Composition Security
+
+<Check>
+  **Properties Preserved**
+  - Completeness: Honest prover with all witnesses succeeds
+  - Soundness: Same as underlying protocol
+  - Zero-knowledge: Simulator runs all sub-simulators in parallel
+</Check>
+
+<Warning>
+  **Requirements**
+  - Prover must possess **all** valid witnesses
+  - Same challenge used for all branches (no independence)
+  - All branches must verify successfully
+</Warning>
+
+### OR Composition Security
+
+<Check>
+  **Properties Preserved**
+  - Completeness: Honest prover with any valid witness succeeds
+  - Soundness: Same as underlying protocol
+  - Zero-knowledge: Indistinguishable which branch is real
+  - Witness-hiding: Verifier learns nothing about which witness
+</Check>
+
+<Warning>
+  **Requirements**
+  - Requires **honest-verifier zero-knowledge simulator**
+  - XOR constraint must be enforced (checked in `Verify`)
+  - PRNG must be cryptographically secure
+  - Recommended to use with Randomised Fischlin compiler
+</Warning>
+
+## Nested Composition
+
+Compositions can be nested to create complex statements:
+
+```go
+// (x0 AND x1) OR (x2 AND x3)
+and0, _ := sigand.Compose(schnorrProto, 2)
+and1, _ := sigand.Compose(schnorrProto, 2)
+orProto, _ := sigor.CartesianCompose(and0, and1, prng)
+
+statement0 := sigand.ComposeStatements(x0, x1)
+statement1 := sigand.ComposeStatements(x2, x3)
+statement := sigor.ComposeStatements(statement0, statement1)
+
+// Witness for either (w0, w1) or (w2, w3)
+witness := sigor.NewWitness(sigand.ComposeWitnesses(w0, w1))
+```
+
+<Warning>
+**Composition Warning**
+
+Not all compositions are secure! Some combinations can break soundness or zero-knowledge properties. Always:
+- Consult cryptographic literature for your specific use case
+- Use recommended compilers (Randomised Fischlin for OR)
+- Test thoroughly
+- Consider formal verification for critical applications
+</Warning>
+
+## Compiler Interaction
+
+### AND Composition + Compilers
+
+AND composition works with all compilers:
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compiler"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compiler/fiatshamir"
+)
+
+// Create AND composition
+andProto, _ := sigand.Compose(schnorrProto, 3)
+
+// Compile with any compiler
+nizk, _ := compiler.Compile(fiatshamir.Name, andProto, prng)
+
+prover, _ := nizk.NewProver(sessionID, transcript)
+proof, _ := prover.Prove(statement, witness)
+```
+
+### OR Composition + Compilers
+
+<Note>
+**Recommended**: Use **Randomised Fischlin** for OR composition due to its quasi-unique response property.
+</Note>
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compiler"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compiler/randfischlin"
+)
+
+// Create OR composition
+orProto, _ := sigor.Compose(schnorrProto, 3, prng)
+
+// Compile with Randomised Fischlin (recommended)
+nizk, _ := compiler.Compile(randfischlin.Name, orProto, prng)
+
+prover, _ := nizk.NewProver(sessionID, transcript)
+proof, _ := prover.Prove(statement, witness)
+```
+
+## Performance Characteristics
+
+### AND Composition
+
+| Metric | Complexity |
+|--------|------------|
+| Prover time | `O(n)` - parallel commitment and response computation |
+| Verifier time | `O(n)` - parallel verification |
+| Communication | `n` commitments + `n` responses |
+| Challenge size | Same as base protocol |
+
+### OR Composition
+
+| Metric | Complexity |
+|--------|------------|
+| Prover time | `O(n)` - 1 real + `(n-1)` simulations |
+| Verifier time | `O(n)` - verify all branches + XOR check |
+| Communication | `n` commitments + `n` challenges + `n` responses |
+| Challenge size | `n × base_challenge_size` |
+
+## Common Patterns
+
+### Ring Signature
+
+Prove you're one of `n` signers without revealing which:
+
+```go
+// One of n public keys
+orProto, _ := sigor.Compose(schnorrProto, n, prng)
+statement := sigor.ComposeStatements(pk0, pk1, ..., pkN)
+witness := sigor.NewWitness(schnorr.NewWitness(mySecretKey))
+
+// Compile to signature
+nizk, _ := compiler.Compile(fiatshamir.Name, orProto, prng)
+prover, _ := nizk.NewProver(sessionID, transcript)
+signature, _ := prover.Prove(statement, witness)
+```
+
+### Multi-Signature
+
+Prove knowledge of all `n` secret keys:
+
+```go
+// All of n public keys
+andProto, _ := sigand.Compose(schnorrProto, n)
+statement := sigand.ComposeStatements(pk0, pk1, ..., pkN)
+witness := sigand.ComposeWitnesses(sk0, sk1, ..., skN)
+
+nizk, _ := compiler.Compile(fiatshamir.Name, andProto, prng)
+prover, _ := nizk.NewProver(sessionID, transcript)
+signature, _ := prover.Prove(statement, witness)
+```
+
+### Threshold Proof
+
+Combine OR and AND for "t of n" proofs:
+
+```go
+// Prove knowledge of t=2 out of n=3 keys
+// (pk0 AND pk1) OR (pk0 AND pk2) OR (pk1 AND pk2)
+
+and01, _ := sigand.Compose(schnorrProto, 2)
+and02, _ := sigand.Compose(schnorrProto, 2)
+and12, _ := sigand.Compose(schnorrProto, 2)
+
+// Need custom cartesian OR composition of 3 different AND protocols
+// (implementation complexity increases with threshold)
+```
+
+## Debugging Tips
+
+<AccordionGroup>
+  <Accordion title="Verification fails after composition">
+    - Check that prover and verifier use identical session IDs
+    - Ensure witness is valid for at least one statement (OR) or all statements (AND)
+    - Verify PRNG is properly initialized for OR composition
+    - Check XOR constraint holds in OR proofs: `e₀ ⊕ e₁ ⊕ ... = e`
+  </Accordion>
+  
+  <Accordion title="Invalid length errors">
+    - AND: `len(statements) == len(witnesses) == count`
+    - OR: `len(statements) == count`, but only one witness
+    - Response/commitment slices must match statement count
+  </Accordion>
+  
+  <Accordion title="Simulator errors in OR composition">
+    - Base protocol must implement `RunSimulator` correctly
+    - Check that simulator produces valid transcripts
+    - Verify simulator doesn't require witness
+  </Accordion>
+</AccordionGroup>
+
+## References
+
+- **[CDS94]** Cramer, Damgård, Schoenmakers. "Proofs of Partial Knowledge and Simplified Design of Witness Hiding Protocols" (foundational OR composition)
+- **[Sch25]** Berry Schoenmakers. "Cryptographic Protocols" lecture notes (Chapter on Sigma protocols)
+- Packages:
+  - `github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compose/sigand`
+  - `github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compose/sigor`
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Sigma Protocols" icon="arrow-left" href="/proofs/sigma-protocols">
+    Learn about the underlying interactive protocols
+  </Card>
+  
+  <Card title="Compilers" icon="gear" href="/proofs/compilers">
+    Compile composed protocols to non-interactive proofs
+  </Card>
+</CardGroup>

@@ -1,0 +1,632 @@
+---
+title: 'Proactive Security & Recovery'
+description: 'Share refresh and recovery protocols for long-term threshold key security'
+---
+
+## Overview
+
+In threshold cryptography, shares of a secret key are distributed among parties. Over time, these shares face risks from compromise, data loss, or long-term storage attacks. **Proactive security** protocols address these challenges through:
+
+- **Refresh**: Periodically update shares while keeping the secret unchanged
+- **Recovery**: Reconstruct a lost share for a party that experienced data loss
+
+<Info>
+Both protocols preserve the original secret and public key, allowing seamless rotation without disrupting dependent systems.
+</Info>
+
+## Why Proactive Security Matters
+
+### Attack Scenarios
+
+<CardGroup cols={2}>
+  <Card title="Mobile Adversary" icon="user-secret">
+    Attacker compromises different parties over time, collecting shares until reaching threshold
+  </Card>
+  <Card title="Data Loss" icon="hard-drive">
+    Party loses their share due to hardware failure, requiring reconstruction
+  </Card>
+  <Card title="Long-term Storage" icon="clock">
+    Shares stored for years become vulnerable to quantum or cryptanalytic advances
+  </Card>
+  <Card title="Insider Threats" icon="eye">
+    Former employees or compromised parties may retain old shares
+  </Card>
+</CardGroup>
+
+### Proactive Defense
+
+**Refresh Protocol**: Regularly update all shares so that:
+- Old shares become worthless (can't be combined with new shares)
+- The secret and public key remain unchanged
+- Threshold security is maintained
+
+**Recovery Protocol**: Restore a lost share so that:
+- The recovering party gets a fresh share
+- Other parties don't learn anything about shares
+- The protocol is verifiable (detects malicious behavior)
+
+## Share Refresh Protocol
+
+The refresh protocol allows parties to update their Feldman shares without changing the secret or public key.
+
+### Protocol Overview
+
+1. Each party acts as a dealer for a **zero-sharing** (polynomial with f(0) = 0)
+2. Parties verify received shares using Feldman verification
+3. Each party adds all received zero-shares to their existing share
+4. The sum of shares remains the same secret, but shares themselves change
+
+### Mathematical Foundation
+
+Given existing shares `s_1, ..., s_n` of secret `s`:
+
+1. Each party `i` creates a zero-sharing: `z_i,1, ..., z_i,n` where `Σz_i,j = 0`
+2. Party `j` computes new share: `s'_j = s_j + Σ_i z_i,j`
+3. Sum of new shares: `Σs'_j = Σs_j + ΣΣz_i,j = Σs_j = s` ✓
+
+<Note>
+Location: `pkg/mpc/refresh`
+</Note>
+
+### API Reference
+
+#### Creating a Refresh Participant
+
+```go
+import (
+    "crypto/rand"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/refresh"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/session"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/sharing/vss/feldman"
+)
+
+// Inputs from DKG or previous refresh
+currentShare := ... // *feldman.Share from DKG
+verificationVector := ... // feldman.VerificationVector from DKG
+accessStructure := ... // *threshold.Threshold
+
+// Create session context
+myID := sharing.ID(1)
+allParties := []sharing.ID{1, 2, 3, 4, 5}
+sessionID := network.NewRandomSID()
+ctx := session.NewContext(sessionID, myID, allParties...)
+
+// Create refresh participant
+participant, err := refresh.NewParticipant[
+    GroupElement, Scalar,
+](
+    ctx,
+    group,
+    currentShare,
+    verificationVector,
+    accessStructure,
+    rand.Reader,
+)
+```
+
+#### Running the Refresh Protocol
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/refresh"
+
+// Create runner
+runner, err := refresh.NewRunner(participant)
+
+// Execute protocol rounds
+for {
+    // Generate messages for current round
+    outbound, err := runner.ExecuteRound()
+    if err != nil {
+        return err
+    }
+    
+    // Broadcast messages to all parties
+    for recipientID, msg := range outbound {
+        network.Send(recipientID, msg)
+    }
+    
+    // Receive messages from other parties
+    inbound := collectInboundMessages(runner.CurrentRound())
+    
+    // Process and verify received messages
+    err = runner.ProcessMessages(inbound)
+    if err != nil {
+        // Verification failed - a party is malicious
+        return fmt.Errorf("refresh verification failed: %w", err)
+    }
+    
+    // Check completion
+    if runner.IsComplete() {
+        break
+    }
+    
+    runner.AdvanceRound()
+}
+
+// Extract refreshed share
+output, err := runner.Output()
+refreshedShare := output.Share()
+refreshedVector := output.VerificationVector()
+```
+
+#### Refresh Output
+
+```go
+// Refreshed share replaces old share
+oldShare := currentShare
+newShare := output.Share()
+
+// Secret is unchanged (verify if needed)
+// If you had threshold shares before, reconstruct and compare
+
+// Updated verification vector
+newVector := output.VerificationVector()
+
+// Verify the new share against new vector
+if !newVector.Verify(newShare) {
+    return errors.New("refreshed share verification failed")
+}
+
+// Public key is unchanged
+field := group.ScalarField()
+publicKey := newVector.Eval(field.Zero())
+// publicKey equals original DKG public key
+```
+
+### Refresh Schedule
+
+How often should you refresh?
+
+```go
+// Example: Refresh every 30 days
+refreshInterval := 30 * 24 * time.Hour
+
+ticker := time.NewTicker(refreshInterval)
+defer ticker.Stop()
+
+for {
+    select {
+    case <-ticker.C:
+        // Time to refresh
+        err := runRefreshProtocol()
+        if err != nil {
+            log.Printf("Refresh failed: %v", err)
+            // Retry or alert
+        } else {
+            log.Println("Shares successfully refreshed")
+        }
+    }
+}
+```
+
+## Share Recovery Protocol
+
+The recovery protocol allows a party to reconstruct their lost share with help from other parties.
+
+### Protocol Overview
+
+1. Parties create a fresh zero-sharing (sums to zero)
+2. Recovery protocol computes an **offset** to transform the zero-sharing
+3. The offset ensures the recovered share is valid for the recovering party
+4. Parties verify the recovered share against the verification vector
+
+### Security Properties
+
+- **Privacy**: Helpers learn nothing about the recovering party's new share
+- **Correctness**: Recovered share is verifiable via Feldman verification
+- **Freshness**: Recovered share is different from the original (proactive security)
+- **Malicious security**: Detects cheating parties through verification
+
+<Note>
+Location: `pkg/mpc/recovery`
+</Note>
+
+### API Reference
+
+#### Helper Parties (Creating Recovery Shares)
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/recovery"
+
+// Helper party configuration
+helperShare := ... // My current Feldman share
+verificationVector := ... // Current Feldman verification vector
+recoveringID := sharing.ID(3) // Party that lost their share
+accessStructure := ... // Threshold structure
+
+// Create recovery helper
+ctx := session.NewContext(sessionID, myID, allParties...)
+helper, err := recovery.NewHelper[
+    GroupElement, Scalar,
+](
+    ctx,
+    group,
+    helperShare,
+    verificationVector,
+    recoveringID,
+    accessStructure,
+    rand.Reader,
+)
+
+// Run recovery protocol
+runner, err := recovery.NewRunner(helper)
+
+// Execute rounds (similar to refresh)
+for !runner.IsComplete() {
+    outbound, err := runner.ExecuteRound()
+    // Broadcast messages...
+    
+    inbound := collectMessages()
+    err = runner.ProcessMessages(inbound)
+    
+    runner.AdvanceRound()
+}
+
+// Helper's output (updated verification vector)
+output, err := runner.Output()
+newVector := output.Verification()
+```
+
+#### Recovering Party (Receiving New Share)
+
+```go
+// Recovering party configuration
+// Note: They don't have a valid share
+recoveringID := myID // This party lost their share
+
+// Create recoverer
+ctx := session.NewContext(sessionID, myID, allParties...)
+recoverer, err := recovery.NewRecoverer[
+    GroupElement, Scalar,
+](
+    ctx,
+    group,
+    oldVerificationVector, // From DKG or last refresh
+    accessStructure,
+    rand.Reader,
+)
+
+// Run recovery protocol
+runner, err := recovery.NewRunner(recoverer)
+
+// Execute rounds
+for !runner.IsComplete() {
+    outbound, err := runner.ExecuteRound()
+    // Send messages to helpers...
+    
+    inbound := collectMessages()
+    err = runner.ProcessMessages(inbound)
+    
+    runner.AdvanceRound()
+}
+
+// Extract recovered share
+output, err := runner.Output()
+recoveredShare := output.Share()
+newVector := output.Verification()
+
+// Verify recovered share
+if !newVector.Verify(recoveredShare) {
+    return errors.New("recovered share verification failed")
+}
+
+// Use recovered share going forward
+currentShare = recoveredShare
+```
+
+## Complete Example: Refresh and Recovery Workflow
+
+```go
+package main
+
+import (
+    "crypto/rand"
+    "fmt"
+    "time"
+    
+    "github.com/bronlabs/bron-crypto/pkg/mpc/dkg/gennaro"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/recovery"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/refresh"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/sharing"
+)
+
+type PartyState struct {
+    id                 sharing.ID
+    share              *feldman.Share
+    verificationVector feldman.VerificationVector
+    publicKey          GroupElement
+}
+
+func main() {
+    // Phase 1: Initial DKG
+    fmt.Println("Running DKG...")
+    parties := runDKG()
+    
+    originalPK := parties[0].publicKey
+    fmt.Printf("Public key: %v\n", originalPK)
+    
+    // Phase 2: Regular refresh (e.g., every month)
+    time.Sleep(30 * 24 * time.Hour) // Simulate 30 days
+    
+    fmt.Println("Running first refresh...")
+    parties = runRefresh(parties)
+    
+    // Verify public key unchanged
+    if !parties[0].publicKey.Equal(originalPK) {
+        panic("public key changed after refresh!")
+    }
+    fmt.Println("Refresh successful, public key unchanged")
+    
+    // Phase 3: Party 3 loses their share
+    fmt.Println("Party 3 lost their share!")
+    lostPartyID := sharing.ID(3)
+    parties[lostPartyID-1].share = nil // Simulate data loss
+    
+    // Phase 4: Run recovery protocol
+    fmt.Println("Running recovery protocol...")
+    parties = runRecovery(parties, lostPartyID)
+    
+    // Verify party 3 has valid share again
+    recovered := parties[lostPartyID-1]
+    if !recovered.verificationVector.Verify(recovered.share) {
+        panic("recovered share is invalid")
+    }
+    fmt.Println("Recovery successful!")
+    
+    // Phase 5: Continue with refreshes
+    for i := 0; i < 5; i++ {
+        time.Sleep(30 * 24 * time.Hour)
+        fmt.Printf("Running refresh %d...\n", i+2)
+        parties = runRefresh(parties)
+    }
+    
+    fmt.Println("All proactive security operations completed successfully")
+}
+
+func runDKG() []*PartyState {
+    // Run Gennaro DKG
+    outputs := executeGennaroDKG()
+    
+    parties := make([]*PartyState, len(outputs))
+    for i, output := range outputs {
+        parties[i] = &PartyState{
+            id:                 output.Share().ID(),
+            share:              output.Share(),
+            verificationVector: output.VerificationVector(),
+            publicKey:          output.PublicKeyValue(),
+        }
+    }
+    return parties
+}
+
+func runRefresh(parties []*PartyState) []*PartyState {
+    sessionID := network.NewRandomSID()
+    
+    // Create participants
+    participants := make([]*refresh.Participant, len(parties))
+    for i, party := range parties {
+        ctx := session.NewContext(sessionID, party.id, getAllIDs(parties)...)
+        p, err := refresh.NewParticipant(
+            ctx,
+            group,
+            party.share,
+            party.verificationVector,
+            accessStructure,
+            rand.Reader,
+        )
+        if err != nil {
+            panic(err)
+        }
+        participants[i] = p
+    }
+    
+    // Run protocol
+    outputs := executeRefreshProtocol(participants)
+    
+    // Update party states
+    for i, output := range outputs {
+        parties[i].share = output.Share()
+        parties[i].verificationVector = output.VerificationVector()
+        // publicKey unchanged
+    }
+    
+    return parties
+}
+
+func runRecovery(parties []*PartyState, recoveringID sharing.ID) []*PartyState {
+    sessionID := network.NewRandomSID()
+    
+    // Create helpers and recoverer
+    var recoverer *recovery.Recoverer
+    helpers := make([]*recovery.Helper, 0)
+    
+    for _, party := range parties {
+        ctx := session.NewContext(sessionID, party.id, getAllIDs(parties)...)
+        
+        if party.id == recoveringID {
+            // This is the recovering party
+            r, err := recovery.NewRecoverer(
+                ctx,
+                group,
+                party.verificationVector,
+                accessStructure,
+                rand.Reader,
+            )
+            if err != nil {
+                panic(err)
+            }
+            recoverer = r
+        } else {
+            // This is a helper
+            h, err := recovery.NewHelper(
+                ctx,
+                group,
+                party.share,
+                party.verificationVector,
+                recoveringID,
+                accessStructure,
+                rand.Reader,
+            )
+            if err != nil {
+                panic(err)
+            }
+            helpers = append(helpers, h)
+        }
+    }
+    
+    // Run protocol
+    recovererOutput, helperOutputs := executeRecoveryProtocol(recoverer, helpers)
+    
+    // Update party states
+    for i, party := range parties {
+        if party.id == recoveringID {
+            parties[i].share = recovererOutput.Share()
+            parties[i].verificationVector = recovererOutput.Verification()
+        } else {
+            parties[i].verificationVector = helperOutputs[i].Verification()
+        }
+    }
+    
+    return parties
+}
+```
+
+## Best Practices
+
+<Check>
+**Recommended Practices**
+
+1. **Refresh regularly**: Schedule refreshes every 30-90 days
+2. **Verify after operations**: Always verify new shares against verification vectors
+3. **Atomic updates**: Update share and verification vector together
+4. **Backup verification vectors**: Store verification vectors separately (they're public)
+5. **Monitor failures**: Log all verification failures for security analysis
+6. **Test recovery**: Periodically test the recovery protocol in non-production
+</Check>
+
+### Refresh Schedule Design
+
+```go
+type RefreshPolicy struct {
+    Interval    time.Duration
+    MaxAge      time.Duration
+    MinHelpers  int
+}
+
+func (p *RefreshPolicy) ShouldRefresh(lastRefresh time.Time) bool {
+    age := time.Since(lastRefresh)
+    
+    // Mandatory refresh if shares are too old
+    if age >= p.MaxAge {
+        return true
+    }
+    
+    // Regular refresh interval
+    return age >= p.Interval
+}
+
+// Example policy
+policy := &RefreshPolicy{
+    Interval:   30 * 24 * time.Hour,  // Refresh monthly
+    MaxAge:     90 * 24 * time.Hour,  // Force refresh after 90 days
+    MinHelpers: 4,                     // Need 4+ parties online
+}
+```
+
+### Error Handling
+
+```go
+// Robust refresh with retry logic
+func SafeRefresh(state *PartyState, maxRetries int) error {
+    for attempt := 0; attempt < maxRetries; attempt++ {
+        // Try refresh
+        output, err := tryRefresh(state)
+        if err == nil {
+            // Success - update state atomically
+            state.share = output.Share()
+            state.verificationVector = output.VerificationVector()
+            return nil
+        }
+        
+        // Log failure
+        log.Printf("Refresh attempt %d failed: %v", attempt+1, err)
+        
+        // Exponential backoff
+        time.Sleep(time.Duration(1<<attempt) * time.Second)
+    }
+    
+    return fmt.Errorf("refresh failed after %d attempts", maxRetries)
+}
+```
+
+## Security Considerations
+
+<Warning>
+**Critical Security Points**
+
+- **Synchronize refreshes**: All parties must refresh together (same session)
+- **Don't mix shares**: Never combine pre-refresh and post-refresh shares
+- **Secure old shares**: Securely delete old shares after successful refresh
+- **Verify everything**: Check all verification vectors before accepting new shares
+- **Authenticate messages**: Use authenticated channels to prevent MITM attacks
+</Warning>
+
+### Secure Share Deletion
+
+```go
+func secureShareUpdate(oldShare, newShare *feldman.Share) error {
+    // Verify new share first
+    if !newVector.Verify(newShare) {
+        return errors.New("new share verification failed")
+    }
+    
+    // Update to new share
+    currentShare = newShare
+    
+    // Securely overwrite old share memory
+    zeroizeShare(oldShare)
+    
+    // Persist new share to secure storage
+    err := storeShareSecurely(newShare)
+    if err != nil {
+        return err
+    }
+    
+    return nil
+}
+
+func zeroizeShare(share *feldman.Share) {
+    // Overwrite sensitive data with zeros
+    value := share.Value()
+    // Zero out the scalar value's memory
+    // (implementation depends on algebra library)
+}
+```
+
+## Performance Characteristics
+
+### Refresh Protocol
+
+| Phase | Cost per Party | Description |
+|-------|---------------|-------------|
+| **Dealing** | O(n·t) | Create zero-sharing |
+| **Verification** | O(n²·t) | Verify all parties' shares |
+| **Aggregation** | O(n) | Sum received shares |
+
+**Total**: ~10-100ms for n=5, t=3 on modern hardware
+
+### Recovery Protocol
+
+| Phase | Cost per Party | Description |
+|-------|---------------|-------------|
+| **Zero-sharing** | O(n·t) | Create blinded sharing |
+| **Offset Computation** | O(t²) | Lagrange interpolation |
+| **Verification** | O(n·t) | Verify recovered share |
+
+**Total**: ~20-200ms for n=5, t=3
+
+## See Also
+
+- [Secret Sharing](/mpc/secret-sharing) - Understanding Feldman VSS
+- [Distributed Key Generation](/mpc/distributed-key-generation) - Initial key generation
+- [Threshold Signatures](/threshold-signatures/overview) - Using refreshed shares for signing

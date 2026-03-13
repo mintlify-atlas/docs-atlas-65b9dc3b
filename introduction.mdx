@@ -1,0 +1,180 @@
+---
+title: "Introduction"
+description: "Advanced cryptography library for multi-party computation, threshold signatures, and zero-knowledge proofs"
+---
+
+<div style={{
+  background: 'linear-gradient(135deg, #0a0a18 0%, #0f0b1d 100%)',
+  padding: '3rem 2rem',
+  borderRadius: '16px',
+  marginBottom: '2rem',
+  border: '1px solid rgba(187, 168, 234, 0.2)'
+}}>
+  <h1 style={{
+    fontSize: '56px',
+    fontWeight: '900',
+    fontFamily: 'Inter',
+    color: '#ffffff',
+    marginBottom: '1rem',
+    lineHeight: '1.2'
+  }}>
+    Bron Crypto
+  </h1>
+  <p style={{
+    fontSize: '18px',
+    fontFamily: 'Inter',
+    color: '#bba8ea',
+    marginBottom: '2rem',
+    maxWidth: '800px'
+  }}>
+    State-of-the-art cryptographic protocols for multi-party computation, threshold signatures, and zero-knowledge proofs. Written by cryptographers for cryptographers, using modern software engineering practices.
+  </p>
+  <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+    <a href="/installation" style={{
+      background: 'rgba(255, 140, 0, 1)',
+      color: '#ffffff',
+      padding: '0.75rem 1.5rem',
+      borderRadius: '20px',
+      textDecoration: 'none',
+      fontWeight: '600',
+      fontFamily: 'Inter',
+      fontSize: '14px'
+    }}>
+      Get Started
+    </a>
+    <a href="https://github.com/bronlabs/bron-crypto" style={{
+      background: 'transparent',
+      color: '#ffffff',
+      padding: '0.75rem 1.5rem',
+      borderRadius: '20px',
+      textDecoration: 'none',
+      fontWeight: '600',
+      fontFamily: 'Inter',
+      fontSize: '14px',
+      border: '1px solid rgba(187, 168, 234, 0.3)'
+    }}>
+      View on GitHub
+    </a>
+  </div>
+</div>
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="Threshold Signatures" icon="key" href="/threshold-signatures/overview">
+    Schnorr, ECDSA, and BLS threshold signature schemes with multiple protocol variants
+  </Card>
+  <Card title="MPC Primitives" icon="network-wired" href="/mpc/secret-sharing">
+    Secret sharing, distributed key generation, and oblivious transfer protocols
+  </Card>
+  <Card title="Zero-Knowledge Proofs" icon="shield-halved" href="/proofs/sigma-protocols">
+    Sigma protocols with Fiat-Shamir and Fischlin compilers for non-interactive proofs
+  </Card>
+  <Card title="Cryptographic Primitives" icon="lock" href="/primitives/commitments">
+    Pedersen commitments, Paillier encryption, and modular building blocks
+  </Card>
+</CardGroup>
+
+## Design Principles
+
+This library is built on three core principles:
+
+<AccordionGroup>
+  <Accordion title="Redundancy" icon="clone">
+    Operating at the frontier of cryptographic research, we provide alternative implementations that rely on different cryptographic assumptions and tools to guard against yet-unknown protocol-level vulnerabilities.
+  </Accordion>
+  
+  <Accordion title="Reusability" icon="recycle">
+    Modular design enables code reuse through clean abstractions. Sigma protocols can be composed (AND/OR) or compiled (Fiat-Shamir, Fischlin), and primitive operations like CRT and modular arithmetic are shared across multiple applications.
+  </Accordion>
+  
+  <Accordion title="Auditability" icon="magnifying-glass">
+    Threshold signing packages and all dependencies have been audited by Trail of Bits. Audit reports are available in the repository.
+  </Accordion>
+</AccordionGroup>
+
+## Supported Protocols
+
+### Threshold Signatures
+
+<CardGroup cols={3}>
+  <Card title="Threshold Schnorr" icon="signature" href="/threshold-signatures/tschnorr">
+    Lindell22 protocol
+  </Card>
+  <Card title="Threshold ECDSA" icon="signature" href="/threshold-signatures/tecdsa">
+    DKLs23 and Lindell17 variants
+  </Card>
+  <Card title="Threshold BLS" icon="signature" href="/threshold-signatures/tbls">
+    Boldyreva02 protocol
+  </Card>
+</CardGroup>
+
+### MPC Building Blocks
+
+- **Secret Sharing**: Flexible access structures with Shamir and additive schemes
+- **Distributed Key Generation**: Stateless DKG protocols for threshold cryptography
+- **Oblivious Transfer**: Base OT and extensions for secure two-party computation
+- **Refresh & Recovery**: Proactive security and share recovery mechanisms
+
+### Zero-Knowledge Proofs
+
+- **Sigma Protocols**: Interactive three-round protocols for discrete log and Paillier relations
+- **Compilers**: Fiat-Shamir, Fischlin, and Randomised Fischlin for non-interactive proofs
+- **Composition**: AND and OR composition of sigma protocols with minimal additional code
+
+## Quick Start
+
+<Steps>
+  <Step title="Install the library">
+    Add bron-crypto to your Go project:
+    
+    ```bash
+    go get github.com/bronlabs/bron-crypto
+    ```
+    
+    <Note>This library requires CGO and links against BoringSSL. See [Installation](/installation) for build prerequisites.</Note>
+  </Step>
+  
+  <Step title="Import the packages">
+    Import the cryptographic primitives you need:
+    
+    ```go
+    import (
+        "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tschnorr/lindell22"
+        "github.com/bronlabs/bron-crypto/pkg/commitments/pedersen"
+        "github.com/bronlabs/bron-crypto/pkg/proofs/sigma"
+    )
+    ```
+  </Step>
+  
+  <Step title="Build your protocol">
+    Check out the [Quickstart Guide](/quickstart) for a complete working example.
+  </Step>
+</Steps>
+
+## Security Notice
+
+<Warning>
+This library is intended for use by experienced cryptographers and developers who understand the security implications of the protocols involved. If you are not familiar with the underlying cryptographic primitives, please consult with a cryptography expert before using this library in production.
+</Warning>
+
+The library is **not designed to be fully side-channel resistant**. We build higher-level protocols on top of a side-channel resistant foundation of elliptic curve and big integer operations.
+
+**Audit Status**: The threshold signing packages and all their dependencies have been audited by Trail of Bits. Audit reports are available in the [audits directory](https://github.com/bronlabs/bron-crypto/tree/main/audits).
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Installation Guide" icon="download" href="/installation">
+    Set up your development environment with all prerequisites
+  </Card>
+  <Card title="Quickstart Tutorial" icon="rocket" href="/quickstart">
+    Build your first threshold signature protocol
+  </Card>
+  <Card title="Core Concepts" icon="book" href="/concepts/architecture">
+    Understand the library architecture and design patterns
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/mpc/tsig">
+    Explore the complete API documentation
+  </Card>
+</CardGroup>

@@ -1,0 +1,494 @@
+---
+title: "Contributing Guidelines"
+description: "How to contribute to Bron Crypto - setup, workflow, and best practices"
+---
+
+## Welcome Contributors
+
+Thank you for your interest in contributing to Bron Crypto! This guide will help you get started with contributing to the project.
+
+<Info>
+  By submitting a contribution, you agree that it will be licensed under the Apache 2.0 License.
+</Info>
+
+<Warning>
+  For security issues, **do not open public issues**. See our [Security Policy](/advanced/security) for responsible disclosure.
+</Warning>
+
+## Before You Start
+
+<AccordionGroup>
+  <Accordion title="Review the License" icon="scale-balanced">
+    All contributions will be licensed under the [Apache 2.0 License](https://github.com/bronlabs/bron-crypto/blob/main/LICENSE).
+  </Accordion>
+  
+  <Accordion title="Check for Existing Issues" icon="magnifying-glass">
+    Search [existing issues](https://github.com/bronlabs/bron-crypto/issues) to avoid duplicate work.
+  </Accordion>
+  
+  <Accordion title="Understand the Scope" icon="compass">
+    Review the project goals and ensure your contribution aligns with them.
+  </Accordion>
+  
+  <Accordion title="Security Considerations" icon="shield-halved">
+    For security vulnerabilities, follow the [responsible disclosure process](/advanced/security#reporting-a-vulnerability).
+  </Accordion>
+</AccordionGroup>
+
+## Getting Set Up
+
+### Prerequisites
+
+Before you begin, ensure you have the required tools:
+
+<CardGroup cols={2}>
+  <Card title="Go 1.25+" icon="golang">
+    See [go.mod](https://github.com/bronlabs/bron-crypto/blob/main/go.mod) for exact version
+  </Card>
+  <Card title="C/C++ Toolchain" icon="code">
+    GCC or Clang for building BoringSSL
+  </Card>
+  <Card title="CMake & Ninja" icon="hammer">
+    Used to build BoringSSL
+  </Card>
+  <Card title="Git" icon="git-alt">
+    Used to vendor BoringSSL
+  </Card>
+  <Card title="Docker (Optional)" icon="docker">
+    For code generation and isolated builds
+  </Card>
+  <Card title="golangci-lint" icon="circle-check">
+    For running linters
+  </Card>
+</CardGroup>
+
+### Development Setup
+
+<Steps>
+  <Step title="Fork the Repository">
+    Fork [bronlabs/bron-crypto](https://github.com/bronlabs/bron-crypto) on GitHub.
+  </Step>
+  
+  <Step title="Clone Your Fork">
+    ```bash
+    git clone https://github.com/YOUR_USERNAME/bron-crypto.git
+    cd bron-crypto
+    ```
+  </Step>
+  
+  <Step title="Build BoringSSL">
+    ```bash
+    make build-boringssl
+    ```
+    
+    This clones BoringSSL at the pinned tag and builds `libcrypto.a`.
+  </Step>
+  
+  <Step title="Build the Project">
+    ```bash
+    make build
+    ```
+    
+    This compiles all Go packages with the correct CGO flags.
+  </Step>
+  
+  <Step title="Run Tests">
+    ```bash
+    make test
+    ```
+    
+    Verify everything works correctly.
+  </Step>
+</Steps>
+
+<Tip>
+  See [DEVELOPMENT.md](https://github.com/bronlabs/bron-crypto/blob/main/DEVELOPMENT.md) for detailed setup instructions.
+</Tip>
+
+## Development Workflow
+
+### 1. Create a Branch
+
+Create a descriptive branch for your changes:
+
+```bash
+git checkout -b feature/add-new-curve-support
+# or
+git checkout -b fix/paillier-decryption-bug
+```
+
+<Note>
+  Use prefixes like `feature/`, `fix/`, `docs/`, or `refactor/` for clarity.
+</Note>
+
+### 2. Make Focused Changes
+
+Keep your changes:
+
+- **Small and focused**: One feature or fix per PR
+- **Incremental**: Make logical commits that build on each other
+- **Well-documented**: Add comments for complex logic
+- **Tested**: Add or update tests for your changes
+
+### 3. Add or Update Tests
+
+Whenever you add functionality or fix a bug:
+
+```go
+// Add unit tests
+func TestNewFeature(t *testing.T) {
+    // Test your new feature
+}
+
+// Add property tests for mathematical invariants
+func TestNewFeature_Property(t *testing.T) {
+    rapid.Check(t, func(t *rapid.T) {
+        // Property-based tests
+    })
+}
+```
+
+See the [Testing Guide](/advanced/testing) for more details.
+
+### 4. Run Local Checks
+
+Before submitting your PR, run these commands:
+
+```bash
+# Run tests
+make test
+
+# Run linters
+make lint
+```
+
+**Optional but encouraged:**
+
+```bash
+# Run race detector
+make test-race
+
+# Run benchmarks (to detect performance regressions)
+make bench
+
+# Check coverage
+make coverage
+```
+
+<Warning>
+  PRs that don't pass tests and linting will not be merged.
+</Warning>
+
+### 5. Code Generation
+
+If you modify files that use `//go:generate`, regenerate code:
+
+```bash
+make generate
+```
+
+<Note>
+  Some generators use Docker. If you don't have Docker installed, generators that rely on it will fail.
+</Note>
+
+**Notable generators:**
+
+- **secparams-codegen**: Regenerates security parameter tables (`pkg/base/constants.go`)
+- **field-codegen**: Regenerates finite field arithmetic via Fiat Crypto
+- **SageMath generators**: Runs SageMath in Docker to regenerate field test vectors
+
+## Pull Request Guidelines
+
+### Creating a Pull Request
+
+<Steps>
+  <Step title="Push Your Branch">
+    ```bash
+    git push origin feature/your-feature-name
+    ```
+  </Step>
+  
+  <Step title="Open Pull Request">
+    Go to GitHub and open a pull request from your branch to `main`.
+  </Step>
+  
+  <Step title="Fill Out Template">
+    Use the PR template checklist to ensure you've covered all requirements.
+  </Step>
+  
+  <Step title="Link Related Issues">
+    Reference any related issues using `Closes #123` or `Fixes #456`.
+  </Step>
+</Steps>
+
+### PR Best Practices
+
+<AccordionGroup>
+  <Accordion title="Keep PRs Small and Focused" icon="minimize">
+    - One feature or fix per PR
+    - Easier to review and less likely to have conflicts
+    - Can be merged faster
+  </Accordion>
+  
+  <Accordion title="Write Clear Descriptions" icon="align-left">
+    - Explain **what** changed and **why**
+    - Include motivation for the change
+    - Reference any related issues or discussions
+  </Accordion>
+  
+  <Accordion title="Ensure Tests Pass" icon="circle-check">
+    - All tests must pass
+    - Add new tests for new functionality
+    - Update tests if behavior changes
+  </Accordion>
+  
+  <Accordion title="Follow Code Style" icon="paintbrush">
+    - Run `make lint` and fix any issues
+    - Follow existing code patterns
+    - Keep exported APIs documented
+  </Accordion>
+</AccordionGroup>
+
+### PR Title Format
+
+Use clear, descriptive titles:
+
+```
+Add support for Ed25519 signatures
+Fix Paillier decryption for edge case
+Improve performance of multi-scalar multiplication
+Update documentation for threshold ECDSA
+```
+
+## Code Style
+
+### General Principles
+
+<CardGroup cols={2}>
+  <Card title="Explicit Over Clever" icon="eye">
+    Prefer readable, explicit code over clever optimizations.
+  </Card>
+  <Card title="Document Exports" icon="book">
+    All exported functions, types, and methods must have godoc comments.
+  </Card>
+  <Card title="Error Handling" icon="triangle-exclamation">
+    Handle errors explicitly; don't ignore them.
+  </Card>
+  <Card title="Consistent Naming" icon="signature">
+    Follow Go naming conventions and be consistent with existing code.
+  </Card>
+</CardGroup>
+
+### Documentation
+
+All exported identifiers must have documentation:
+
+```go
+// Scheme represents an ECDSA signature scheme with a specific curve and hash function.
+// It provides methods for key generation, signing, and verification.
+type Scheme[P curves.Point[P, B, S], B, S algebra.PrimeFieldElement[S]] struct {
+    suite *Suite[P, B, S]
+    prng  io.Reader
+}
+
+// NewScheme creates a new ECDSA scheme with the given suite and PRNG.
+// The PRNG is used for generating nonces during signature generation.
+//
+// For deterministic signatures (RFC 6979), use NewDeterministicSuite when creating the suite.
+func NewScheme[P curves.Point[P, B, S], B, S algebra.PrimeFieldElement[S]](
+    suite *Suite[P, B, S],
+    prng io.Reader,
+) (*Scheme[P, B, S], error) {
+    // Implementation...
+}
+```
+
+### Testing Requirements
+
+For any new functionality:
+
+1. **Unit tests**: Test the happy path and error cases
+2. **Property tests**: Verify mathematical invariants hold
+3. **Benchmarks**: For performance-sensitive code
+4. **Smoke tests**: Verify interface compliance for generic types
+
+```go
+// Unit test
+func TestNewFeature(t *testing.T) {
+    t.Parallel()
+    // Test implementation
+}
+
+// Property test
+func TestNewFeature_Property(t *testing.T) {
+    t.Parallel()
+    rapid.Check(t, func(t *rapid.T) {
+        // Property-based test
+    })
+}
+
+// Benchmark
+func BenchmarkNewFeature(b *testing.B) {
+    b.ResetTimer()
+    for i := 0; i < b.N; i++ {
+        // Benchmark operation
+    }
+}
+```
+
+### Linting
+
+Run the linter before submitting:
+
+```bash
+make lint
+
+# Auto-fix issues where possible
+make lint-fix
+```
+
+The project uses [golangci-lint](https://golangci-lint.run/) with a comprehensive configuration.
+
+## Review Process
+
+### What to Expect
+
+<Steps>
+  <Step title="Initial Review">
+    Maintainers will review your PR within a few days.
+  </Step>
+  
+  <Step title="Feedback">
+    Address any requested changes or answer questions.
+  </Step>
+  
+  <Step title="Iteration">
+    Push additional commits to address feedback. Don't force-push unless requested.
+  </Step>
+  
+  <Step title="Approval">
+    Once approved by maintainers, your PR will be merged.
+  </Step>
+</Steps>
+
+### Responding to Feedback
+
+- Be patient and respectful
+- Address all comments or explain why you disagree
+- Push new commits for changes (don't force-push)
+- Mark conversations as resolved when addressed
+
+<Tip>
+  Constructive feedback helps improve code quality. View it as a collaboration, not criticism.
+</Tip>
+
+## Docker-Based Workflow
+
+For a clean, reproducible environment:
+
+```bash
+# Run build in Docker
+./run-in-docker.sh make build
+
+# Run tests in Docker
+./run-in-docker.sh make test
+
+# Run benchmarks in Docker
+./run-in-docker.sh make bench
+```
+
+This uses `build.Dockerfile` and sets `BUILD_PREFIX=docker-` to keep Docker builds separate from host builds.
+
+<Note>
+  The Docker workflow is useful for ensuring consistent builds across different platforms.
+</Note>
+
+## Types of Contributions
+
+We welcome various types of contributions:
+
+<CardGroup cols={2}>
+  <Card title="Bug Fixes" icon="wrench">
+    Fix bugs or incorrect behavior in existing code.
+  </Card>
+  <Card title="New Features" icon="sparkles">
+    Add new cryptographic primitives or protocols (discuss first in an issue).
+  </Card>
+  <Card title="Performance" icon="gauge-high">
+    Optimize hot paths or reduce allocations.
+  </Card>
+  <Card title="Documentation" icon="book">
+    Improve godoc comments, README, or guides.
+  </Card>
+  <Card title="Tests" icon="flask">
+    Add more test coverage or property tests.
+  </Card>
+  <Card title="Refactoring" icon="arrows-rotate">
+    Improve code structure or clarity (without changing behavior).
+  </Card>
+</CardGroup>
+
+## Getting Help
+
+If you need help:
+
+- **Questions about cryptography**: Ask in a GitHub discussion
+- **Development issues**: Open an issue describing the problem
+- **General questions**: Check existing issues and discussions
+
+<CardGroup cols={2}>
+  <Card title="GitHub Issues" icon="github" href="https://github.com/bronlabs/bron-crypto/issues">
+    Report bugs or request features
+  </Card>
+  <Card title="GitHub Discussions" icon="comments" href="https://github.com/bronlabs/bron-crypto/discussions">
+    Ask questions and discuss ideas
+  </Card>
+  <Card title="DEVELOPMENT.md" icon="file-code" href="https://github.com/bronlabs/bron-crypto/blob/main/DEVELOPMENT.md">
+    Detailed development setup guide
+  </Card>
+  <Card title="TESTING.md" icon="vial" href="https://github.com/bronlabs/bron-crypto/blob/main/TESTING.md">
+    Testing practices and guidelines
+  </Card>
+</CardGroup>
+
+## Code of Conduct
+
+We expect all contributors to:
+
+- Be respectful and professional
+- Welcome newcomers and help them learn
+- Focus on constructive feedback
+- Assume good intentions
+
+<Info>
+  We're building a welcoming community. Harassment or unprofessional behavior will not be tolerated.
+</Info>
+
+## Recognition
+
+Contributors are recognized in several ways:
+
+- **GitHub contributions graph**: All contributions are tracked
+- **Release notes**: Significant contributions are mentioned
+- **Hall of Fame**: Security researchers who report vulnerabilities are recognized
+
+## Additional Resources
+
+<CardGroup cols={2}>
+  <Card title="CONTRIBUTING.md" icon="file-lines" href="https://github.com/bronlabs/bron-crypto/blob/main/CONTRIBUTING.md">
+    Full contributing guidelines in the repository
+  </Card>
+  <Card title="Development Setup" icon="screwdriver-wrench" href="https://github.com/bronlabs/bron-crypto/blob/main/DEVELOPMENT.md">
+    Detailed development environment setup
+  </Card>
+  <Card title="Testing Guide" icon="flask" href="/advanced/testing">
+    Learn about testing practices
+  </Card>
+  <Card title="Security Policy" icon="shield" href="/advanced/security">
+    Responsible disclosure and bug bounty program
+  </Card>
+</CardGroup>
+
+---
+
+**Thank you for contributing to Bron Crypto!** Your contributions help make cryptographic protocols more accessible and secure.

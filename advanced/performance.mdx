@@ -1,0 +1,422 @@
+---
+title: "Performance Optimization"
+description: "Performance characteristics, benchmarking, and optimization tips for Bron Crypto"
+---
+
+## Overview
+
+Bron Crypto is designed for high performance in cryptographic operations. This guide covers performance characteristics, benchmarking tools, and optimization strategies.
+
+## Benchmarking
+
+### Running Benchmarks
+
+Bron Crypto includes comprehensive benchmarks for all major operations. Use the Makefile targets to run benchmarks:
+
+```bash
+# Run all benchmarks
+make bench
+
+# Run benchmarks for a specific package
+CGO_CFLAGS="-I$(pwd)/thirdparty/boringssl/include" \
+CGO_LDFLAGS="-L$(pwd)/thirdparty/boringssl/build -lcrypto" \
+go test ./pkg/hashing/... -bench=. -run=^$
+```
+
+<Note>
+  The Makefile automatically handles BoringSSL CGO flags. If running benchmarks directly with `go test`, you must pass the required CGO flags.
+</Note>
+
+### Benchmark Structure
+
+Benchmark files follow the naming convention `*_bench_test.go` or are included in `*_test.go` files:
+
+```go
+func BenchmarkOperation(b *testing.B) {
+    // Setup
+    prng := pcg.NewRandomised()
+    curve := k256.NewCurve()
+    
+    b.ResetTimer()
+    for i := 0; i < b.N; i++ {
+        // Benchmark operation
+    }
+}
+```
+
+### Interpreting Results
+
+Go benchmark output shows:
+
+- **ns/op**: Nanoseconds per operation (lower is better)
+- **B/op**: Bytes allocated per operation (lower is better)
+- **allocs/op**: Number of allocations per operation (lower is better)
+
+```bash
+BenchmarkScalarMul-8    50000    25000 ns/op    0 B/op    0 allocs/op
+```
+
+## Performance Characteristics
+
+### Elliptic Curve Operations
+
+Bron Crypto uses BoringSSL for performance-critical elliptic curve operations:
+
+<AccordionGroup>
+  <Accordion title="Scalar Multiplication" icon="xmark">
+    **Scalar-base multiplication** (multiplying the generator point) is highly optimized using precomputed tables:
+    
+    - **P-256**: ~50-70μs per operation
+    - **secp256k1**: ~50-70μs per operation
+    - **Curve25519**: ~40-60μs per operation
+    
+    **Variable-base multiplication** (multiplying arbitrary points) is slower but still efficient.
+  </Accordion>
+  
+  <Accordion title="Point Addition" icon="plus">
+    Point addition operations are constant-time and highly optimized:
+    
+    - **P-256**: ~500-800ns per addition
+    - **secp256k1**: ~500-800ns per addition
+    
+    Used extensively in signature verification and multi-scalar multiplication.
+  </Accordion>
+  
+  <Accordion title="Multi-Scalar Multiplication" icon="calculator">
+    Computing linear combinations of points (Σ(scalar_i × point_i)) uses optimized algorithms:
+    
+    - Pippenger's algorithm for large batches
+    - Strauss's algorithm for small batches
+    - Significantly faster than naive scalar multiplication
+  </Accordion>
+</AccordionGroup>
+
+### Paillier Encryption
+
+Paillier homomorphic encryption involves modular exponentiation over large integers:
+
+<Warning>
+  Paillier operations are **significantly slower** than elliptic curve operations due to the large key sizes (typically 2048-4096 bits).
+</Warning>
+
+**Typical performance** (2048-bit keys):
+- **Encryption**: ~5-10ms per operation
+- **Decryption**: ~5-10ms per operation
+- **Homomorphic addition**: ~100-200μs per operation
+
+<Tip>
+  When designing protocols, minimize the number of Paillier encryptions and decryptions. Use homomorphic properties to perform operations on ciphertexts when possible.
+</Tip>
+
+### Hash Functions
+
+Bron Crypto provides both standard and specialized hash functions:
+
+```go
+import (
+    "crypto/sha256"
+    "crypto/sha3"
+    "github.com/bronlabs/bron-crypto/pkg/hashing/kmac"
+    "github.com/bronlabs/bron-crypto/pkg/hashing/poseidon"
+)
+```
+
+**Performance characteristics**:
+
+| Hash Function | Speed | Use Case |
+|---------------|-------|----------|
+| SHA-256 | Fast (~1-2μs for 64 bytes) | General purpose |
+| SHA-3 | Medium (~2-3μs for 64 bytes) | NIST standard |
+| KMAC | Medium (~2-3μs for 64 bytes) | MAC and KDF |
+| Poseidon | Fast (~5-10μs) | ZK-friendly hashing |
+
+### Zero-Knowledge Proofs
+
+Proof generation and verification performance depends on the proof system:
+
+<AccordionGroup>
+  <Accordion title="Sigma Protocols" icon="sigma">
+    **Schnorr proofs** (discrete log):
+    - Proof generation: ~100-200μs
+    - Verification: ~200-300μs
+    
+    **Composition** (AND/OR):
+    - Performance scales linearly with number of sub-proofs
+  </Accordion>
+  
+  <Accordion title="Proof Compilers" icon="gears">
+    **Fiat-Shamir transformation**:
+    - Adds ~1-2μs overhead for hash computation
+    - Non-interactive proofs (no round trips)
+    
+    **Random Fischlin compiler**:
+    - Higher overhead (~10-50μs) for stronger security
+    - Useful for protocols requiring simulation-sound extractability
+  </Accordion>
+  
+  <Accordion title="Range Proofs" icon="chart-simple">
+    Performance depends on bit length:
+    - 32-bit range: ~5-10ms
+    - 64-bit range: ~10-20ms
+    - 256-bit range: ~40-80ms
+  </Accordion>
+</AccordionGroup>
+
+## Optimization Strategies
+
+### 1. Batch Operations
+
+When performing multiple operations of the same type, batch them together:
+
+```go
+// Instead of this:
+for _, scalar := range scalars {
+    results = append(results, curve.ScalarBaseMul(scalar))
+}
+
+// Use batch operations when available:
+results := curve.MultiScalarBaseMul(scalars)
+```
+
+<Tip>
+  Batch operations can be **10-100x faster** than individual operations due to better cache usage and algorithmic optimizations.
+</Tip>
+
+### 2. Precomputation
+
+Precompute values that are reused across multiple operations:
+
+```go
+// For repeated multiplications by the same base point
+precomputed := curve.PrecomputeTable(basePoint)
+for _, scalar := range scalars {
+    result := precomputed.ScalarMul(scalar)
+    // Use result...
+}
+```
+
+### 3. Avoid Unnecessary Allocations
+
+Reuse buffers and avoid allocations in hot paths:
+
+```go
+// Good: Reuse buffer
+var buf [32]byte
+for i := 0; i < n; i++ {
+    hash := sha256.Sum256(data[i])
+    copy(buf[:], hash[:])
+    // Use buf...
+}
+
+// Bad: Allocates on every iteration
+for i := 0; i < n; i++ {
+    hash := sha256.Sum256(data[i])
+    buf := hash[:] // Allocation
+    // Use buf...
+}
+```
+
+### 4. Use Appropriate PRNG
+
+Choose the right PRNG for your performance requirements:
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/base/prng/pcg"      // Fast, non-cryptographic
+    "github.com/bronlabs/bron-crypto/pkg/base/prng/csprng/nist" // Secure, slower
+)
+
+// For testing and non-security-critical operations
+prng := pcg.NewRandomised()
+
+// For production cryptographic operations
+prng := nist.NewRandomised()
+```
+
+<Warning>
+  **Never use non-cryptographic PRNGs** (like `pcg`) for key generation or other security-critical operations.
+</Warning>
+
+### 5. Parallelize Independent Operations
+
+For protocols with multiple parties, parallelize independent computations:
+
+```go
+import "sync"
+
+var wg sync.WaitGroup
+results := make([]Result, len(parties))
+
+for i, party := range parties {
+    wg.Add(1)
+    go func(i int, party Party) {
+        defer wg.Done()
+        results[i] = party.Compute()
+    }(i, party)
+}
+
+wg.Wait()
+```
+
+### 6. Profile Before Optimizing
+
+Use Go's profiling tools to identify bottlenecks:
+
+```bash
+# CPU profiling
+go test -cpuprofile=cpu.prof -bench=.
+go tool pprof cpu.prof
+
+# Memory profiling
+go test -memprofile=mem.prof -bench=.
+go tool pprof mem.prof
+
+# Trace
+go test -trace=trace.out -bench=.
+go tool trace trace.out
+```
+
+<Tip>
+  Focus optimization efforts on **measured bottlenecks** rather than premature optimization.
+</Tip>
+
+## CGO Performance Considerations
+
+Bron Crypto uses CGO to interface with BoringSSL. Understanding CGO overhead is important:
+
+### CGO Call Overhead
+
+Each CGO call has overhead (~100-200ns):
+
+- **Switching between Go and C** requires runtime coordination
+- **Stack management** and parameter marshaling add latency
+- **Frequent small CGO calls** can dominate performance
+
+### Optimization: Batch CGO Calls
+
+Where possible, batch operations to reduce CGO boundary crossings:
+
+```go
+// Good: Single CGO call for batch operation
+results := boringssl.MultiScalarMul(scalars, points)
+
+// Bad: Multiple CGO calls
+for i := range scalars {
+    results[i] = boringssl.ScalarMul(scalars[i], points[i])
+}
+```
+
+### BoringSSL Build Configuration
+
+The Makefile builds BoringSSL with optimizations:
+
+```bash
+cmake -DCMAKE_BUILD_TYPE=Release -DOPENSSL_SMALL=1 -GNinja
+```
+
+- **Release mode**: Maximum optimization
+- **OPENSSL_SMALL=1**: Optimized for size without sacrificing too much speed
+
+## Monitoring and Metrics
+
+### Adding Custom Benchmarks
+
+Create benchmarks for your specific use cases:
+
+```go
+package mypackage_test
+
+import (
+    "testing"
+    "github.com/bronlabs/bron-crypto/pkg/..."
+)
+
+func BenchmarkMyOperation(b *testing.B) {
+    // Setup
+    setup()
+    
+    b.ResetTimer()
+    b.ReportAllocs()
+    
+    for i := 0; i < b.N; i++ {
+        myOperation()
+    }
+}
+```
+
+### Continuous Performance Testing
+
+Track performance over time:
+
+```bash
+# Run benchmarks and save results
+go test -bench=. -benchmem -run=^$ > bench.txt
+
+# Compare with previous results using benchstat
+go install golang.org/x/perf/cmd/benchstat@latest
+benchstat old.txt new.txt
+```
+
+## Platform-Specific Considerations
+
+### CPU Features
+
+BoringSSL automatically uses available CPU features:
+
+- **AES-NI**: Hardware AES acceleration
+- **AVX/AVX2**: Vector instructions for big integer arithmetic
+- **ADX**: Multi-precision arithmetic extensions
+
+<Note>
+  Performance can vary significantly across different CPU architectures. Always benchmark on your target hardware.
+</Note>
+
+### Memory Configuration
+
+For large-scale operations, consider:
+
+- **GOGC**: Tune garbage collection frequency (default 100)
+- **GOMAXPROCS**: Set maximum number of OS threads
+- **Memory limits**: Use `GOMEMLIMIT` for memory-constrained environments
+
+```bash
+# Example: More aggressive GC
+GOGC=50 ./myapp
+
+# Example: Limit memory usage
+GOMEMLIMIT=4GiB ./myapp
+```
+
+## Performance Testing Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Stable Environment" icon="server">
+    Run benchmarks on dedicated hardware with minimal background processes.
+  </Card>
+  <Card title="Multiple Runs" icon="repeat">
+    Run benchmarks multiple times to account for variance and warm-up effects.
+  </Card>
+  <Card title="Statistical Analysis" icon="chart-line">
+    Use `benchstat` to determine if performance changes are statistically significant.
+  </Card>
+  <Card title="Real Workloads" icon="briefcase">
+    Create benchmarks that mirror your actual usage patterns.
+  </Card>
+</CardGroup>
+
+## Additional Resources
+
+<CardGroup cols={2}>
+  <Card title="Go Benchmarking" icon="golang" href="https://pkg.go.dev/testing#hdr-Benchmarks">
+    Official Go benchmarking documentation
+  </Card>
+  <Card title="Profiling Go Programs" icon="chart-mixed" href="https://go.dev/blog/pprof">
+    Guide to profiling and optimization
+  </Card>
+  <Card title="Testing Guide" icon="flask" href="/advanced/testing">
+    Learn about testing practices in Bron Crypto
+  </Card>
+  <Card title="BoringSSL Performance" icon="rocket" href="https://boringssl.googlesource.com/boringssl/">
+    BoringSSL performance characteristics
+  </Card>
+</CardGroup>

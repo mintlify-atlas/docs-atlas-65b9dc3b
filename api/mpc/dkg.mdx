@@ -1,0 +1,424 @@
+---
+title: "Distributed Key Generation"
+description: "API reference for the Gennaro DKG protocol"
+---
+
+## Overview
+
+The `dkg` package provides distributed key generation following the Gennaro et al. construction. Each party acts as a dealer for a Pedersen VSS, proves well-formedness with batch Schnorr proofs, and aggregates Feldman verification vectors into the joint public key.
+
+<Note>
+  This implements the Gennaro et al. protocol: "Secure Distributed Key Generation for Discrete-Log Based Cryptosystems"
+</Note>
+
+## Core Types
+
+### Participant
+
+Orchestrates the Gennaro DKG protocol for one party.
+
+```go
+type Participant[E GroupElement[E, S], S Scalar[S]] struct {
+    // internal fields
+}
+```
+
+<Expandable title="Constructor">
+
+#### NewParticipant
+
+```go
+func NewParticipant[E GroupElement[E, S], S Scalar[S]](
+    ctx *session.Context,
+    group Group[E, S],
+    ac *threshold.Threshold,
+    niCompilerName compiler.Name,
+    prng io.Reader,
+) (*Participant[E, S], error)
+```
+
+Constructs a participant for the Gennaro DKG protocol.
+
+<ParamField path="ctx" type="*session.Context" required>
+  Session context containing party ID, quorum, and transcript
+</ParamField>
+
+<ParamField path="group" type="Group[E, S]" required>
+  The prime-order group for the DKG (e.g., secp256k1, ed25519, BLS12-381)
+</ParamField>
+
+<ParamField path="ac" type="*threshold.Threshold" required>
+  The threshold access structure (e.g., 2-of-3, 3-of-5)
+</ParamField>
+
+<ParamField path="niCompilerName" type="compiler.Name" required>
+  Non-interactive proof compiler name (e.g., FiatShamir)
+</ParamField>
+
+<ParamField path="prng" type="io.Reader" required>
+  Cryptographically secure random number generator
+</ParamField>
+
+<ResponseField name="participant" type="*Participant[E, S]">
+  The newly created participant
+</ResponseField>
+
+<ResponseField name="error" type="error">
+  Error if validation fails or setup is invalid
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="Methods">
+
+#### SharingID
+
+```go
+func (p *Participant[E, S]) SharingID() sharing.ID
+```
+
+Returns the participant's identifier within the sharing scheme.
+
+#### AccessStructure
+
+```go
+func (p *Participant[E, S]) AccessStructure() *threshold.Threshold
+```
+
+Returns the access structure enforced by the DKG.
+
+#### Round1
+
+```go
+func (p *Participant[E, S]) Round1() (broadcast, unicast, error)
+```
+
+Executes round 1: each party generates a Pedersen VSS dealing and distributes shares.
+
+#### Round2
+
+```go
+func (p *Participant[E, S]) Round2(r2InB, r2InU) (broadcast, error)
+```
+
+Executes round 2: parties verify received shares and broadcast commitments.
+
+#### Round3
+
+```go
+func (p *Participant[E, S]) Round3(r3InB) (*DKGOutput[E, S], error)
+```
+
+Executes round 3: parties finalize the protocol and output the DKG result.
+
+</Expandable>
+
+### DKGOutput
+
+Contains both public material and the participant's private share.
+
+```go
+type DKGOutput[
+    E GroupElement[E, S], S Scalar[S],
+] struct {
+    DKGPublicOutput[E, S]
+    share *feldman.Share[S]
+}
+```
+
+<Expandable title="Constructor">
+
+#### NewDKGOutput
+
+```go
+func NewDKGOutput[E GroupElement[E, S], S Scalar[S]](
+    share *feldman.Share[S],
+    vector feldman.VerificationVector[E, S],
+    accessStructure *threshold.Threshold,
+) (*DKGOutput[E, S], error)
+```
+
+Builds an output wrapper from a verified Feldman share and verification vector.
+
+<ParamField path="share" type="*feldman.Share[S]" required>
+  The participant's Feldman secret share
+</ParamField>
+
+<ParamField path="vector" type="feldman.VerificationVector[E, S]" required>
+  The joint verification vector
+</ParamField>
+
+<ParamField path="accessStructure" type="*threshold.Threshold" required>
+  The threshold access structure
+</ParamField>
+
+<ResponseField name="output" type="*DKGOutput[E, S]">
+  The DKG output containing share and public material
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="Methods">
+
+#### Share
+
+```go
+func (o *DKGOutput[E, S]) Share() *feldman.Share[S]
+```
+
+Returns the private Feldman share produced by the DKG.
+
+<ResponseField name="share" type="*feldman.Share[S]">
+  The participant's secret share
+</ResponseField>
+
+#### PublicMaterial
+
+```go
+func (o *DKGOutput[E, S]) PublicMaterial() *DKGPublicOutput[E, S]
+```
+
+Returns a copy of the public output material.
+
+<ResponseField name="publicMaterial" type="*DKGPublicOutput[E, S]">
+  Public information shared among all participants
+</ResponseField>
+
+</Expandable>
+
+### DKGPublicOutput
+
+Collects the public artefacts from the Gennaro DKG execution.
+
+```go
+type DKGPublicOutput[
+    E GroupElement[E, S], S Scalar[S],
+] struct {
+    publicKeyValue         E
+    partialPublicKeyValues ds.Map[sharing.ID, E]
+    fv                     feldman.VerificationVector[E, S]
+    accessStructure        *threshold.Threshold
+}
+```
+
+<Expandable title="Methods">
+
+#### PublicKeyValue
+
+```go
+func (o *DKGPublicOutput[E, S]) PublicKeyValue() E
+```
+
+Returns the joint public key value derived from the verification vector.
+
+<ResponseField name="publicKey" type="E">
+  The threshold public key (g^s where s is the shared secret)
+</ResponseField>
+
+#### PartialPublicKeyValues
+
+```go
+func (o *DKGPublicOutput[E, S]) PartialPublicKeyValues() ds.Map[sharing.ID, E]
+```
+
+Returns the map of per-party public key contributions.
+
+<ResponseField name="partialKeys" type="ds.Map[sharing.ID, E]">
+  Map from party ID to their partial public key (g^{s_i} where s_i is party i's share)
+</ResponseField>
+
+#### AccessStructure
+
+```go
+func (o *DKGPublicOutput[E, S]) AccessStructure() *threshold.Threshold
+```
+
+Returns the access structure associated with the DKG output.
+
+#### VerificationVector
+
+```go
+func (o *DKGPublicOutput[E, S]) VerificationVector() feldman.VerificationVector[E, S]
+```
+
+Returns the Feldman verification vector committed during the protocol.
+
+<ResponseField name="vector" type="feldman.VerificationVector[E, S]">
+  The joint verification vector for validating shares
+</ResponseField>
+
+</Expandable>
+
+## Network Runner
+
+### Runner
+
+A network runner that drives the three DKG rounds automatically.
+
+```go
+type Runner[G algebra.PrimeGroupElement[G, S], S algebra.PrimeFieldElement[S]]
+```
+
+<Expandable title="Constructor">
+
+#### NewRunner
+
+```go
+func NewRunner[G algebra.PrimeGroupElement[G, S], S algebra.PrimeFieldElement[S]](
+    ctx *session.Context, 
+    group algebra.PrimeGroup[G, S], 
+    accessStructure *threshold.Threshold, 
+    niCompilerName compiler.Name, 
+    prng io.Reader
+) (network.Runner[*DKGOutput[G, S]], error)
+```
+
+Constructs a network runner that drives the three DKG rounds.
+
+<ParamField path="ctx" type="*session.Context" required>
+  Session context
+</ParamField>
+
+<ParamField path="group" type="algebra.PrimeGroup[G, S]" required>
+  The cryptographic group
+</ParamField>
+
+<ParamField path="accessStructure" type="*threshold.Threshold" required>
+  Threshold access structure
+</ParamField>
+
+<ParamField path="niCompilerName" type="compiler.Name" required>
+  Non-interactive proof compiler
+</ParamField>
+
+<ParamField path="prng" type="io.Reader" required>
+  Random number generator
+</ParamField>
+
+<ResponseField name="runner" type="network.Runner[*DKGOutput[G, S]]">
+  The network runner
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="Methods">
+
+#### Run
+
+```go
+func (r *runner[G, S]) Run(rt *network.Router) (*DKGOutput[G, S], error)
+```
+
+Executes the DKG rounds using the provided router and returns the final output.
+
+<ParamField path="rt" type="*network.Router" required>
+  Network router for message exchange
+</ParamField>
+
+<ResponseField name="output" type="*DKGOutput[G, S]">
+  The DKG output with share and public material
+</ResponseField>
+
+<ResponseField name="error" type="error">
+  Error if any round fails or verification fails
+</ResponseField>
+
+</Expandable>
+
+## Usage Example
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/mpc/dkg/gennaro"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/session"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/sharing/accessstructures/threshold"
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/secp256k1"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compiler"
+)
+
+// Setup
+ctx := session.NewContext(myPartyID, quorum, sessionID)
+group := secp256k1.Secp256k1()
+ac, err := threshold.New(2, shareholders) // 2-of-N threshold
+
+// Create runner
+runner, err := gennaro.NewRunner(
+    ctx,
+    group,
+    ac,
+    compiler.FiatShamir,
+    prng,
+)
+
+// Execute DKG
+output, err := runner.Run(router)
+
+// Access results
+publicKey := output.PublicKeyValue()
+myShare := output.Share()
+verificationVector := output.VerificationVector()
+```
+
+## Protocol Flow
+
+<Steps>
+  <Step title="Round 1: Share Distribution">
+    Each party generates a Pedersen VSS dealing and sends shares to all other parties.
+  </Step>
+  
+  <Step title="Round 2: Share Verification">
+    Parties verify received shares against Pedersen commitments and broadcast acceptance.
+  </Step>
+  
+  <Step title="Round 3: Aggregation">
+    Parties aggregate Feldman verification vectors and compute the joint public key.
+  </Step>
+</Steps>
+
+## Security Properties
+
+<AccordionGroup>
+  <Accordion title="Threshold Security">
+    The DKG ensures that no coalition of fewer than t parties can learn the secret key or forge signatures.
+  </Accordion>
+  
+  <Accordion title="Verifiability">
+    All parties can verify that shares are correctly distributed using Pedersen commitments.
+  </Accordion>
+  
+  <Accordion title="Robustness">
+    The protocol can tolerate a bounded number of malicious parties (typically less than t).
+  </Accordion>
+</AccordionGroup>
+
+## Type Aliases
+
+```go
+type ScalarField[S Scalar[S]] = algebra.PrimeField[S]
+type Scalar[S algebra.PrimeFieldElement[S]] = algebra.PrimeFieldElement[S]
+type Group[E GroupElement[E, S], S Scalar[S]] = algebra.PrimeGroup[E, S]
+type GroupElement[E algebra.PrimeGroupElement[E, S], S Scalar[S]] = algebra.PrimeGroupElement[E, S]
+```
+
+## Constants
+
+```go
+const transcriptLabel = "BRON_CRYPTO_DKG_GENNARO-"
+const secondPedersenGeneratorLabel = "second generator of pedersen key"
+```
+
+## Errors
+
+### ErrInvalidArgument
+
+```go
+var ErrInvalidArgument = errs.New("invalid argument")
+```
+
+Returned when function inputs fail validation.
+
+## Related Packages
+
+- [Secret Sharing](/api/mpc/sharing) - Underlying secret sharing primitives
+- [Threshold Signatures](/api/mpc/tsig) - Uses DKG for key generation
+- [DKG Guide](/mpc/distributed-key-generation) - High-level overview and examples

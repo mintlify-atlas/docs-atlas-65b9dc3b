@@ -1,0 +1,425 @@
+---
+title: "Algebra"
+description: "Algebraic structures for groups, rings, fields, and modules"
+---
+
+The `algebra` package provides generic algebraic interfaces and helpers for groups, rings, fields, modules, and related algebraic structures used throughout the cryptography library.
+
+## Basic Structures
+
+### Element & Structure
+
+Core interfaces for algebraic elements and their structures.
+
+```go
+type Element[E any] = crtp.Element[E]
+type Structure[E any] = crtp.Structure[E]
+type FiniteStructure[E any] = crtp.FiniteStructure[E]
+```
+
+<ParamField path="E" type="any">
+  Element type
+</ParamField>
+
+### Helper Functions
+
+<Expandable title="StructureIs">
+```go
+func StructureIs[S crtp.Structure[E], E any](s Structure[E]) bool
+```
+
+Checks if a structure implements a specific structure type.
+
+<ParamField path="s" type="Structure[E]">
+  Structure to check
+</ParamField>
+
+<ResponseField name="return" type="bool">
+  True if the structure implements type S
+</ResponseField>
+</Expandable>
+
+<Expandable title="StructureAs">
+```go
+func StructureAs[S crtp.Structure[E], E any](s Structure[E]) (S, error)
+```
+
+Converts a structure to a specific type with error checking.
+
+<ParamField path="s" type="Structure[E]">
+  Structure to convert
+</ParamField>
+
+<ResponseField name="return" type="(S, error)">
+  Converted structure or error if conversion fails
+</ResponseField>
+</Expandable>
+
+<Expandable title="StructureMustBeAs">
+```go
+func StructureMustBeAs[S crtp.Structure[E], E any](s Structure[E]) S
+```
+
+Converts a structure to a specific type, panicking on failure.
+
+<ParamField path="s" type="Structure[E]">
+  Structure to convert
+</ParamField>
+
+<ResponseField name="return" type="S">
+  Converted structure (panics if conversion fails)
+</ResponseField>
+</Expandable>
+
+## Group-Like Structures
+
+### Magma
+
+Basic structure with a binary operation (closure).
+
+```go
+type Magma[E crtp.MagmaElement[E]] = crtp.Magma[E]
+type MagmaElement[E crtp.MagmaElement[E]] = crtp.MagmaElement[E]
+```
+
+### SemiGroup
+
+Magma with associative operation.
+
+```go
+type SemiGroup[E crtp.SemiGroupElement[E]] = crtp.SemiGroup[E]
+type SemiGroupElement[E crtp.SemiGroupElement[E]] = crtp.SemiGroupElement[E]
+
+type AdditiveSemiGroup[E crtp.AdditiveSemiGroupElement[E]] = crtp.AdditiveSemiGroup[E]
+type AdditiveSemiGroupElement[E crtp.AdditiveSemiGroupElement[E]] = crtp.AdditiveSemiGroupElement[E]
+
+type MultiplicativeSemiGroup[E crtp.MultiplicativeSemiGroupElement[E]] = crtp.MultiplicativeSemiGroup[E]
+type MultiplicativeSemiGroupElement[E crtp.MultiplicativeSemiGroupElement[E]] = crtp.MultiplicativeSemiGroupElement[E]
+
+type CyclicSemiGroup[E crtp.CyclicSemiGroupElement[E]] = crtp.CyclicSemiGroup[E]
+type CyclicSemiGroupElement[E crtp.CyclicSemiGroupElement[E]] = crtp.CyclicSemiGroupElement[E]
+```
+
+### Monoid
+
+Semigroup with identity element.
+
+```go
+type Monoid[ME crtp.MonoidElement[ME]] = crtp.Monoid[ME]
+type MonoidElement[ME crtp.MonoidElement[ME]] = crtp.MonoidElement[ME]
+
+type AdditiveMonoid[ME crtp.AdditiveMonoidElement[ME]] = crtp.AdditiveMonoid[ME]
+type AdditiveMonoidElement[ME crtp.AdditiveMonoidElement[ME]] = crtp.AdditiveMonoidElement[ME]
+
+type MultiplicativeMonoid[ME crtp.MultiplicativeMonoidElement[ME]] = crtp.MultiplicativeMonoid[ME]
+type MultiplicativeMonoidElement[ME crtp.MultiplicativeMonoidElement[ME]] = crtp.MultiplicativeMonoidElement[ME]
+
+type CyclicMonoid[ME crtp.CyclicMonoidElement[ME]] = crtp.CyclicMonoid[ME]
+type CyclicMonoidElement[ME crtp.CyclicMonoidElement[ME]] = crtp.CyclicMonoidElement[ME]
+
+type FiniteGroup[GE crtp.GroupElement[GE]] = crtp.FiniteGroup[GE]
+```
+
+### Group
+
+Monoid with inverse operation.
+
+```go
+type Group[E crtp.GroupElement[E]] = crtp.Group[E]
+type GroupElement[E crtp.GroupElement[E]] = crtp.GroupElement[E]
+
+type AdditiveGroup[E crtp.AdditiveGroupElement[E]] = crtp.AdditiveGroup[E]
+type AdditiveGroupElement[E crtp.AdditiveGroupElement[E]] = crtp.AdditiveGroupElement[E]
+
+type MultiplicativeGroup[E crtp.MultiplicativeGroupElement[E]] = crtp.MultiplicativeGroup[E]
+type MultiplicativeGroupElement[E crtp.MultiplicativeGroupElement[E]] = crtp.MultiplicativeGroupElement[E]
+
+type CyclicGroup[E crtp.CyclicGroupElement[E]] = crtp.CyclicGroup[E]
+type CyclicGroupElement[E crtp.CyclicGroupElement[E]] = crtp.CyclicGroupElement[E]
+```
+
+### Abelian Groups
+
+Commutative groups with scalar multiplication.
+
+```go
+type AbelianSemiGroup[E crtp.AbelianSemiGroupElement[E, S], S crtp.RingElement[S]] = crtp.AbelianSemiGroup[E, S]
+type AbelianSemiGroupElement[E crtp.AbelianSemiGroupElement[E, S], S crtp.RingElement[S]] = crtp.AbelianSemiGroupElement[E, S]
+
+type AbelianGroup[E crtp.AbelianGroupElement[E, S], S crtp.RingElement[S]] = crtp.AbelianGroup[E, S]
+type AbelianGroupElement[E crtp.AbelianGroupElement[E, S], S crtp.RingElement[S]] = crtp.AbelianGroupElement[E, S]
+
+type PrimeGroup[E crtp.PrimeGroupElement[E, S], S crtp.PrimeFieldElement[S]] = crtp.PrimeGroup[E, S]
+type PrimeGroupElement[E crtp.PrimeGroupElement[E, S], S crtp.PrimeFieldElement[S]] = crtp.PrimeGroupElement[E, S]
+
+type AdditivePrimeGroup[E crtp.AdditivePrimeGroupElement[E, S], S crtp.PrimeFieldElement[S]] = crtp.AdditivePrimeGroup[E, S]
+type AdditivePrimeGroupElement[E crtp.AdditivePrimeGroupElement[E, S], S crtp.PrimeFieldElement[S]] = crtp.AdditivePrimeGroupElement[E, S]
+```
+
+## Ring-Like Structures
+
+### DoubleMagma
+
+Structure with two binary operations.
+
+```go
+type DoubleMagma[E crtp.DoubleMagmaElement[E]] = crtp.DoubleMagma[E]
+type DoubleMagmaElement[E crtp.DoubleMagmaElement[E]] = crtp.DoubleMagmaElement[E]
+```
+
+### Semiring Variants
+
+```go
+type HemiRing[E crtp.HemiRingElement[E]] = crtp.HemiRing[E]
+type HemiRingElement[E crtp.HemiRingElement[E]] = crtp.HemiRingElement[E]
+
+type SemiRing[RE crtp.SemiRingElement[RE]] = crtp.SemiRing[RE]
+type SemiRingElement[RE crtp.SemiRingElement[RE]] = crtp.SemiRingElement[RE]
+
+type Rig[RE crtp.RigElement[RE]] = crtp.Rig[RE]
+type RigElement[RE crtp.RigElement[RE]] = crtp.RigElement[RE]
+
+type Rng[RE crtp.RngElement[RE]] = crtp.Rng[RE]
+type RngElement[RE crtp.RngElement[RE]] = crtp.RngElement[RE]
+```
+
+### Ring
+
+Structure with addition and multiplication.
+
+```go
+type Ring[RE crtp.RingElement[RE]] = crtp.Ring[RE]
+type RingElement[RE crtp.RingElement[RE]] = crtp.RingElement[RE]
+type FiniteRing[RE crtp.RingElement[RE]] = crtp.FiniteRing[RE]
+```
+
+### Euclidean Domain
+
+Ring with division algorithm.
+
+```go
+type EuclideanSemiDomain[RE crtp.EuclideanSemiDomainElement[RE]] = crtp.EuclideanSemiDomain[RE]
+type EuclideanSemiDomainElement[RE crtp.EuclideanSemiDomainElement[RE]] = crtp.EuclideanSemiDomainElement[RE]
+
+type EuclideanDomain[RE crtp.EuclideanDomainElement[RE]] = crtp.EuclideanDomain[RE]
+type EuclideanDomainElement[RE crtp.EuclideanDomainElement[RE]] = crtp.EuclideanDomainElement[RE]
+```
+
+### Field
+
+Ring with multiplicative inverse for all non-zero elements.
+
+```go
+type Field[FE crtp.FieldElement[FE]] = crtp.Field[FE]
+type FieldElement[FE crtp.FieldElement[FE]] = crtp.FieldElement[FE]
+
+type FieldExtension[FE crtp.FieldExtensionElement[FE]] = crtp.FieldExtension[FE]
+type FieldExtensionElement[FE crtp.FieldExtensionElement[FE]] = crtp.FieldExtensionElement[FE]
+
+type FiniteField[FE crtp.FiniteFieldElement[FE]] = crtp.FiniteField[FE]
+type FiniteFieldElement[FE crtp.FiniteFieldElement[FE]] = crtp.FiniteFieldElement[FE]
+```
+
+## Module-Like Structures
+
+### Action Types
+
+```go
+type Actable[E, S any] = crtp.Actable[E, S]
+type AdditivelyActable[E, S any] = crtp.AdditivelyActable[E, S]
+type MultiplicativelyActable[E, S any] = crtp.MultiplicativelyActable[E, S]
+
+type Action[S, E any] func(actor S, element E) E
+```
+
+### SemiModule
+
+Additive structure with scalar multiplication from a semiring.
+
+```go
+type SemiModule[ME crtp.SemiModuleElement[ME, S], S crtp.SemiRingElement[S]] = crtp.SemiModule[ME, S]
+type SemiModuleElement[ME crtp.SemiModuleElement[ME, S], S crtp.SemiRingElement[S]] = crtp.SemiModuleElement[ME, S]
+
+type AdditiveSemiModule[ME crtp.AdditiveSemiModuleElement[ME, S], S crtp.SemiRingElement[S]] = crtp.AdditiveSemiModule[ME, S]
+type AdditiveSemiModuleElement[ME crtp.AdditiveSemiModuleElement[ME, S], S crtp.SemiRingElement[S]] = crtp.AdditiveSemiModuleElement[ME, S]
+
+type MultiplicativeSemiModule[ME crtp.MultiplicativeSemiModuleElement[ME, S], S crtp.SemiRingElement[S]] = crtp.MultiplicativeSemiModule[ME, S]
+type MultiplicativeSemiModuleElement[ME crtp.MultiplicativeSemiModuleElement[ME, S], S crtp.SemiRingElement[S]] = crtp.MultiplicativeSemiModuleElement[ME, S]
+```
+
+### Module
+
+Abelian group with scalar multiplication from a ring.
+
+```go
+type Module[ME crtp.ModuleElement[ME, S], S crtp.RingElement[S]] = crtp.Module[ME, S]
+type ModuleElement[ME crtp.ModuleElement[ME, S], S crtp.RingElement[S]] = crtp.ModuleElement[ME, S]
+
+type AdditiveModule[ME crtp.AdditiveModuleElement[ME, S], S crtp.RingElement[S]] = crtp.AdditiveModule[ME, S]
+type AdditiveModuleElement[ME crtp.AdditiveModuleElement[ME, S], S crtp.RingElement[S]] = crtp.AdditiveModuleElement[ME, S]
+
+type MultiplicativeModule[ME crtp.MultiplicativeModuleElement[ME, S], S crtp.RingElement[S]] = crtp.MultiplicativeModule[ME, S]
+type MultiplicativeModuleElement[ME crtp.MultiplicativeModuleElement[ME, S], S crtp.RingElement[S]] = crtp.MultiplicativeModuleElement[ME, S]
+
+type FiniteModule[ME crtp.ModuleElement[ME, S], S crtp.RingElement[S]] = crtp.FiniteModule[ME, S]
+```
+
+### Vector Space
+
+Module over a field.
+
+```go
+type VectorSpace[V crtp.Vector[V, S], S crtp.FieldElement[S]] = crtp.VectorSpace[V, S]
+type Vector[V crtp.Vector[V, S], S crtp.FieldElement[S]] = crtp.Vector[V, S]
+```
+
+### Algebra
+
+Module with ring multiplication.
+
+```go
+type Algebra[AE crtp.AlgebraElement[AE, S], S crtp.RingElement[S]] = crtp.Algebra[AE, S]
+type AlgebraElement[AE crtp.AlgebraElement[AE, S], S crtp.RingElement[S]] = crtp.AlgebraElement[AE, S]
+```
+
+## Polynomial Structures
+
+### Polynomial Rings
+
+```go
+type PolynomialRing[P crtp.Polynomial[P, S], S crtp.RingElement[S]] = crtp.PolynomialRing[P, S]
+type Polynomial[P crtp.Polynomial[P, S], S crtp.RingElement[S]] = crtp.Polynomial[P, S]
+
+type MultiVariatePolynomialRing[PP crtp.MultivariatePolynomial[PP, P, S], P crtp.Polynomial[P, S], S crtp.RingElement[S]] = crtp.MultivariatePolynomialRing[PP, P, S]
+type MultivariatePolynomial[MP crtp.MultivariatePolynomial[MP, P, S], P crtp.Polynomial[P, S], S crtp.RingElement[S]] = crtp.MultivariatePolynomial[MP, P, S]
+```
+
+### Module-Valued Polynomials
+
+```go
+type PolynomialModule[MP crtp.ModuleValuedPolynomial[MP, P, C, S], P crtp.Polynomial[P, S], C crtp.ModuleElement[C, S], S crtp.RingElement[S]] = crtp.PolynomialModule[MP, P, C, S]
+type ModuleValuedPolynomial[MP crtp.ModuleValuedPolynomial[MP, P, C, S], P crtp.Polynomial[P, S], C crtp.ModuleElement[C, S], S crtp.RingElement[S]] = crtp.ModuleValuedPolynomial[MP, P, C, S]
+```
+
+## Matrix Structures
+
+```go
+type MatrixModule[M crtp.Matrix[M, S], S crtp.RingElement[S]] = crtp.MatrixModule[M, S]
+type Matrix[M crtp.Matrix[M, S], S crtp.RingElement[S]] = crtp.Matrix[M, S]
+
+type MatrixAlgebra[M crtp.Matrix[M, S], S crtp.RingElement[S]] = crtp.MatrixAlgebra[M, S]
+type SquareMatrix[SM crtp.SquareMatrix[SM, S], S crtp.RingElement[S]] = crtp.SquareMatrix[SM, S]
+```
+
+## Integer-Like Types
+
+### Natural Numbers
+
+```go
+type NPlusLike[E NatPlusLike[E]] = crtp.NPlusLike[E]
+type NatPlusLike[E crtp.NatPlusLike[E]] = crtp.NatPlusLike[E]
+
+type NLike[E NatLike[E]] = crtp.NLike[E]
+type NatLike[E crtp.NatLike[E]] = crtp.NatLike[E]
+```
+
+### Integers
+
+```go
+type ZLike[E IntLike[E]] = crtp.ZLike[E]
+type IntLike[E crtp.IntLike[E]] = crtp.IntLike[E]
+```
+
+### Modular Integers
+
+```go
+type ZModLike[E UintLike[E]] = crtp.ZModLike[E]
+type UintLike[E crtp.UintLike[E]] = crtp.UintLike[E]
+```
+
+### Prime Fields
+
+```go
+type PrimeField[E PrimeFieldElement[E]] = crtp.PrimeField[E]
+type PrimeFieldElement[E crtp.PrimeFieldElement[E]] = crtp.PrimeFieldElement[E]
+```
+
+## Geometric Structures
+
+### Varieties and Curves
+
+```go
+type Variety[E crtp.RationalPoint[E, C], C crtp.RingElement[C]] = crtp.Variety[E, C]
+type RationalPoint[E crtp.RationalPoint[E, C], C crtp.RingElement[C]] = crtp.RationalPoint[E, C]
+
+type AlgebraicCurve[P crtp.AlgebraicPoint[P, C], C crtp.RingElement[C]] = crtp.AlgebraicCurve[P, C]
+type AlgebraicPoint[P crtp.AlgebraicPoint[P, C], C crtp.RingElement[C]] = crtp.AlgebraicPoint[P, C]
+
+type AffineCurve[P crtp.AffinePoint[P, C], C crtp.RingElement[C]] = crtp.AffineCurve[P, C]
+type AffinePoint[P crtp.AffinePoint[P, C], C crtp.RingElement[C]] = crtp.AffinePoint[P, C]
+```
+
+### Elliptic Curves
+
+```go
+type EllipticCurve[P crtp.EllipticCurvePoint[P, B, S], B crtp.FieldElement[B], S crtp.UintLike[S]] = crtp.EllipticCurve[P, B, S]
+type EllipticCurvePoint[P crtp.EllipticCurvePoint[P, B, S], B crtp.FieldElement[B], S crtp.UintLike[S]] = crtp.EllipticCurvePoint[P, B, S]
+
+type PrimeOrderEllipticCurve[P crtp.EllipticCurvePoint[P, B, S], B crtp.FieldElement[B], S crtp.PrimeFieldElement[S]] interface {
+    crtp.EllipticCurve[P, B, S]
+    crtp.AdditivePrimeGroup[P, S]
+}
+type PrimeOrderEllipticCurvePoint[P crtp.EllipticCurvePoint[P, B, S], B crtp.FieldElement[B], S crtp.PrimeFieldElement[S]] interface {
+    crtp.EllipticCurvePoint[P, B, S]
+    crtp.AdditivePrimeGroupElement[P, S]
+}
+```
+
+### Pairing-Friendly Curves
+
+```go
+type PairingFriendlyCurve[
+    P1 PairingFriendlyPoint[P1, B1, P2, B2, E, S], 
+    B1 crtp.FieldElement[B1],
+    P2 PairingFriendlyPoint[P2, B2, P1, B1, E, S], 
+    B2 crtp.FieldElement[B2],
+    E crtp.MultiplicativeGroupElement[E], 
+    S crtp.PrimeFieldElement[S], 
+    DualStructureType any,
+] interface {
+    crtp.PairingFriendlyCurve[P1, B1, P2, E, S, DualStructureType]
+    PrimeOrderEllipticCurve[P1, B1, S]
+}
+
+type PairingFriendlyPoint[
+    P1 crtp.PairingFriendlyPoint[P1, B1, P2, E, S], 
+    B1 crtp.FieldElement[B1],
+    P2 crtp.PairingFriendlyPoint[P2, B2, P1, E, S], 
+    B2 crtp.FieldElement[B2],
+    E crtp.MultiplicativeGroupElement[E], 
+    S crtp.PrimeFieldElement[S],
+] interface {
+    crtp.PairingFriendlyPoint[P1, B1, P2, E, S]
+    PrimeOrderEllipticCurvePoint[P1, B1, S]
+}
+```
+
+### Pairing Types
+
+```go
+const (
+    TypeI   = crtp.TypeI   // Symmetric pairing
+    TypeII  = crtp.TypeII  // Asymmetric with homomorphism
+    TypeIII = crtp.TypeIII // Asymmetric without homomorphism
+)
+```
+
+## Usage Notes
+
+The algebra package uses **CRTP (Curiously Recurring Template Pattern)** extensively to provide compile-time polymorphism and type safety for algebraic structures. All interfaces use Go generics to ensure type correctness across operations.
+
+Most cryptographic operations work with specialized concrete types that implement these interfaces, such as:
+- Prime field elements for scalars
+- Extension field elements for curve coordinates
+- Elliptic curve points for public keys
+- Polynomial rings for commitment schemes

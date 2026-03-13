@@ -1,122 +1,125 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "Bron Crypto",
+  "theme": "aspen",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#0f0b1d",
+    "light": "#bba8ea",
+    "dark": "#7c7c9c"
   },
-  "favicon": "/favicon.svg",
+  "logo": {
+    "light": "https://media.brand.dev/1db7ff51-cdda-4aba-8230-96df250780a3.png",
+    "dark": "https://media.brand.dev/1db7ff51-cdda-4aba-8230-96df250780a3.png"
+  },
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/bronlabs/bron-crypto"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/bronlabs/bron-crypto"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Documentation",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Get Started",
             "pages": [
-              "index",
-              "quickstart",
-              "development"
+              "introduction",
+              "installation",
+              "quickstart"
             ]
           },
           {
-            "group": "Customization",
+            "group": "Core Concepts",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
+              "concepts/architecture",
+              "concepts/security-model",
+              "concepts/threshold-cryptography"
             ]
           },
           {
-            "group": "Writing content",
+            "group": "Threshold Signatures",
             "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
+              "threshold-signatures/overview",
+              "threshold-signatures/tschnorr",
+              "threshold-signatures/tecdsa",
+              "threshold-signatures/tbls"
             ]
           },
           {
-            "group": "AI tools",
+            "group": "MPC Primitives",
             "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "mpc/secret-sharing",
+              "mpc/distributed-key-generation",
+              "mpc/oblivious-transfer",
+              "mpc/refresh-recovery"
+            ]
+          },
+          {
+            "group": "Cryptographic Primitives",
+            "pages": [
+              "primitives/commitments",
+              "primitives/encryption",
+              "primitives/signatures",
+              "primitives/hashing"
+            ]
+          },
+          {
+            "group": "Zero-Knowledge Proofs",
+            "pages": [
+              "proofs/sigma-protocols",
+              "proofs/compilers",
+              "proofs/composition"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "advanced/security",
+              "advanced/performance",
+              "advanced/testing",
+              "advanced/contributing"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "API Reference",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "MPC",
             "pages": [
-              "api-reference/introduction"
+              "api/mpc/tsig",
+              "api/mpc/sharing",
+              "api/mpc/dkg",
+              "api/mpc/ot"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Primitives",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "api/commitments",
+              "api/encryption",
+              "api/signatures",
+              "api/proofs"
+            ]
+          },
+          {
+            "group": "Base",
+            "pages": [
+              "api/base/curves",
+              "api/base/algebra",
+              "api/base/number-theory"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

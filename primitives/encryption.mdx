@@ -1,0 +1,480 @@
+---
+title: "Encryption Schemes"
+description: "Public-key encryption including homomorphic Paillier and hybrid HPKE encryption"
+---
+
+## Overview
+
+Bron Crypto provides production-ready implementations of advanced encryption schemes:
+
+- **Paillier**: Additively homomorphic encryption for secure computation
+- **HPKE**: Hybrid Public Key Encryption (RFC 9180) for modern authenticated encryption
+
+## Paillier Encryption
+
+Paillier is an additively homomorphic encryption scheme that enables computation on encrypted data without decryption. It's widely used in secure multi-party computation, e-voting, and privacy-preserving protocols.
+
+### Scheme Properties
+
+<CardGroup cols={2}>
+  <Card title="Additively Homomorphic" icon="plus">
+    Enc(m₁) · Enc(m₂) = Enc(m₁ + m₂)
+  </Card>
+  <Card title="Scalar Multiplication" icon="xmark">
+    Enc(m)ᵏ = Enc(k · m)
+  </Card>
+  <Card title="Probabilistic" icon="dice">
+    Same plaintext produces different ciphertexts
+  </Card>
+  <Card title="IND-CPA Secure" icon="shield">
+    Semantic security under decisional composite residuosity
+  </Card>
+</CardGroup>
+
+### Key Generation
+
+```go
+import (
+    "crypto/rand"
+    "github.com/bronlabs/bron-crypto/pkg/encryption/paillier"
+)
+
+// Create a scheme instance
+scheme := paillier.NewScheme()
+
+// Create a key generator with 2048-bit modulus
+keygen, err := scheme.Keygen(
+    paillier.WithKeyLen(2048),
+)
+if err != nil {
+    return err
+}
+
+// Generate a keypair
+privateKey, publicKey, err := keygen.Generate(rand.Reader)
+if err != nil {
+    return err
+}
+```
+
+<Warning>
+  For production use, Paillier keys must be at least 2048 bits. The library enforces a minimum of 2048 bits (controlled by `base.IFCKeyLength`).
+</Warning>
+
+### Encryption
+
+```go
+// Create an encrypter
+encrypter, err := scheme.Encrypter()
+if err != nil {
+    return err
+}
+
+// Create a plaintext (must be in range [0, N))
+plaintext, err := publicKey.PlaintextSpace().FromBigInt(big.NewInt(42))
+if err != nil {
+    return err
+}
+
+// Encrypt with fresh randomness
+ciphertext, nonce, err := encrypter.Encrypt(plaintext, publicKey, rand.Reader)
+if err != nil {
+    return err
+}
+
+// Or encrypt with specific nonce
+nonce, _ := publicKey.NonceSpace().Sample(rand.Reader)
+ciphertext, err := encrypter.EncryptWithNonce(plaintext, publicKey, nonce)
+```
+
+### Self-Encryption (CRT Optimization)
+
+When encrypting to your own public key, use the optimized self-encrypter:
+
+```go
+// Create a self-encrypter (requires private key)
+selfEncrypter, err := scheme.SelfEncrypter(privateKey)
+if err != nil {
+    return err
+}
+
+// Faster encryption using CRT
+ciphertext, nonce, err := selfEncrypter.SelfEncrypt(plaintext, rand.Reader)
+```
+
+### Decryption
+
+```go
+// Create a decrypter
+decrypter, err := scheme.Decrypter(privateKey)
+if err != nil {
+    return err
+}
+
+// Decrypt ciphertext using CRT
+plaintext, err := decrypter.Decrypt(ciphertext)
+if err != nil {
+    return err
+}
+
+// Convert to big integer
+value := plaintext.Value().BigInt()
+```
+
+### Homomorphic Operations
+
+Paillier supports computation on encrypted data:
+
+```go
+// Add two encrypted values: Enc(m₁) · Enc(m₂) = Enc(m₁ + m₂)
+sum := ciphertext1.Mul(ciphertext2)
+
+// Add plaintext to encrypted value: Enc(m) · g^k = Enc(m + k)
+incremented, _ := ciphertext.AddPlaintext(plaintext)
+
+// Multiply encrypted value by plaintext: Enc(m)^k = Enc(k·m)
+scaled := ciphertext.ScalarMul(scalar)
+
+// Negate encrypted value: Enc(m)^(-1) = Enc(-m)
+negated := ciphertext.Negate()
+```
+
+### Batch Operations
+
+Encrypt multiple plaintexts in parallel:
+
+```go
+plaintexts := []*paillier.Plaintext{pt1, pt2, pt3, pt4}
+
+// Parallel encryption
+ciphertexts, nonces, err := encrypter.EncryptMany(
+    plaintexts, 
+    publicKey, 
+    rand.Reader,
+)
+
+// Or with provided nonces
+ciphertexts, err := encrypter.EncryptManyWithNonces(
+    plaintexts,
+    publicKey,
+    nonces,
+)
+```
+
+## HPKE (Hybrid Public Key Encryption)
+
+HPKE is a modern hybrid encryption standard (RFC 9180) combining key encapsulation (KEM) with authenticated encryption (AEAD). It provides efficient, secure encryption with optional sender authentication.
+
+### Scheme Properties
+
+<CardGroup cols={2}>
+  <Card title="Hybrid Construction" icon="layer-group">
+    Combines KEM (ECDH) with AEAD (AES-GCM/ChaCha20)
+  </Card>
+  <Card title="Multiple Modes" icon="list">
+    Base, PSK, Auth, and AuthPSK modes
+  </Card>
+  <Card title="Forward Secrecy" icon="forward">
+    Ephemeral keys provide forward security
+  </Card>
+  <Card title="Standards Compliant" icon="certificate">
+    Full RFC 9180 implementation
+  </Card>
+</CardGroup>
+
+### Cipher Suite Configuration
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/encryption/hpke"
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/nist"
+)
+
+// Create a cipher suite (KEM + KDF + AEAD)
+suite, err := hpke.NewCipherSuite(
+    hpke.DHKEM_P256_HKDF_SHA256,  // KEM algorithm
+    hpke.KDF_HKDF_SHA256,          // KDF algorithm  
+    hpke.AEAD_AES_256_GCM,         // AEAD algorithm
+)
+if err != nil {
+    return err
+}
+
+// Create the HPKE scheme
+curve := nist.P256()
+scheme, err := hpke.NewScheme(curve, suite)
+if err != nil {
+    return err
+}
+```
+
+### Supported Algorithms
+
+**KEM Algorithms:**
+- `DHKEM_P256_HKDF_SHA256` - P-256 with HKDF-SHA256
+- `DHKEM_X25519_HKDF_SHA256` - X25519 with HKDF-SHA256
+
+**KDF Algorithms:**
+- `KDF_HKDF_SHA256` - HKDF with SHA-256
+- `KDF_HKDF_SHA512` - HKDF with SHA-512
+
+**AEAD Algorithms:**
+- `AEAD_AES_128_GCM` - AES-128-GCM
+- `AEAD_AES_256_GCM` - AES-256-GCM
+- `AEAD_CHACHA_20_POLY_1305` - ChaCha20-Poly1305
+- `AEAD_EXPORT_ONLY` - Export-only mode (no encryption)
+
+### Key Generation
+
+```go
+// Create a key generator
+keygen, err := scheme.Keygen()
+if err != nil {
+    return err
+}
+
+// Generate a keypair
+privateKey, publicKey, err := keygen.Generate(rand.Reader)
+if err != nil {
+    return err
+}
+```
+
+### Base Mode (No Authentication)
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/encryption"
+
+// Create encrypter for receiver's public key
+encrypter, err := scheme.Encrypter(
+    encryption.EncryptingTo(receiverPublicKey),
+    encryption.EncryptingWithApplicationInfo([]byte("context")),
+)
+if err != nil {
+    return err
+}
+
+// Encrypt message
+message := []byte("secret data")
+ciphertext, capsule, err := encrypter.Encrypt(message, rand.Reader)
+if err != nil {
+    return err
+}
+
+// Decrypt (receiver side)
+decrypter, err := scheme.Decrypter(
+    receiverPrivateKey,
+    encryption.DecryptingWithCapsule(capsule),
+    encryption.DecryptingWithApplicationInfo([]byte("context")),
+)
+if err != nil {
+    return err
+}
+
+plaintext, err := decrypter.Decrypt(ciphertext)
+```
+
+### Auth Mode (Sender Authentication)
+
+Authenticate the sender using their private key:
+
+```go
+// Sender: encrypt with authentication
+encrypter, err := scheme.Encrypter(
+    encryption.EncryptingTo(receiverPublicKey),
+    encryption.EncryptingWithAuthentication(senderPrivateKey),
+)
+
+ciphertext, capsule, err := encrypter.Encrypt(message, rand.Reader)
+
+// Receiver: verify sender and decrypt
+decrypter, err := scheme.Decrypter(
+    receiverPrivateKey,
+    encryption.DecryptingWithCapsule(capsule),
+    encryption.DecryptingWithAuthentication(senderPublicKey),
+)
+
+plaintext, err := decrypter.Decrypt(ciphertext)
+```
+
+### PSK Mode (Pre-Shared Key)
+
+Use a pre-shared key for authentication:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/encryption"
+
+psk := encryption.NewSymmetricKey(sharedSecret)
+pskID := []byte("my-psk-id")
+
+// Encrypt with PSK
+encrypter, err := scheme.Encrypter(
+    encryption.EncryptingTo(receiverPublicKey),
+    encryption.EncryptingWithPreSharedKey(psk, pskID),
+)
+
+ciphertext, capsule, err := encrypter.Encrypt(message, rand.Reader)
+
+// Decrypt with PSK
+decrypter, err := scheme.Decrypter(
+    receiverPrivateKey,
+    encryption.DecryptingWithCapsule(capsule),
+    encryption.DecryptingWithPreSharedKey(psk, pskID),
+)
+
+plaintext, err := decrypter.Decrypt(ciphertext)
+```
+
+### AuthPSK Mode (Both)
+
+Combine asymmetric and symmetric authentication:
+
+```go
+encrypter, err := scheme.Encrypter(
+    encryption.EncryptingTo(receiverPublicKey),
+    encryption.EncryptingWithAuthPSK(senderPrivateKey, psk, pskID),
+)
+```
+
+### Multi-Message Contexts
+
+HPKE contexts support encrypting multiple messages with sequence numbers:
+
+```go
+// Encryption side
+encrypter, err := scheme.Encrypter(
+    encryption.EncryptingTo(receiverPublicKey),
+    encryption.EncryptingWhileCachingRecentContextualInfo(),
+)
+
+// First encryption establishes context
+ct1, capsule, err := encrypter.Encrypt(msg1, rand.Reader)
+
+// Subsequent encryptions reuse context (more efficient)
+ct2, _, err := encrypter.Encrypt(msg2, rand.Reader)
+ct3, _, err := encrypter.Encrypt(msg3, rand.Reader)
+
+// Decryption must use same sequence
+decrypter, err := scheme.Decrypter(
+    receiverPrivateKey,
+    encryption.DecryptingWithCapsule(capsule),
+)
+
+pt1, _ := decrypter.Decrypt(ct1)
+pt2, _ := decrypter.Decrypt(ct2)  // Uses incremented sequence number
+pt3, _ := decrypter.Decrypt(ct3)
+```
+
+<Warning>
+  HPKE sequence numbers must be synchronized between sender and receiver. Decrypting out of order will fail.
+</Warning>
+
+## Encryption Interfaces
+
+Both schemes implement common interfaces:
+
+```go pkg/encryption/encryption.go
+type Scheme interface {
+    Name() Name
+    Keygen(...KeyGeneratorOption) (KeyGenerator, error)
+    Encrypter(...EncrypterOption) (Encrypter, error)
+    Decrypter(...DecrypterOption) (Decrypter, error)
+}
+
+type Encrypter interface {
+    Encrypt(message, receiver, prng) (ciphertext, capsule, error)
+}
+
+type Decrypter interface {
+    Decrypt(ciphertext) (plaintext, error)
+}
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Choosing an Encryption Scheme">
+    Use **Paillier** when you need:
+    - Additively homomorphic operations
+    - Secure multi-party computation
+    - Threshold cryptography
+    - Privacy-preserving analytics
+    
+    Use **HPKE** when you need:
+    - Standard hybrid encryption
+    - Sender authentication
+    - Forward secrecy
+    - High-performance encryption
+    - Compatibility with modern protocols
+  </Accordion>
+
+  <Accordion title="Paillier Security">
+    - Use at least 2048-bit keys (3072-bit for long-term security)
+    - Never reuse nonces when encrypting to the same public key
+    - Plaintexts must be in range [0, N) where N is the modulus
+    - Protect private keys - factoring N breaks the scheme
+    - Consider proof of correct encryption in MPC protocols
+  </Accordion>
+
+  <Accordion title="HPKE Security">
+    - Always use authenticated modes (Auth/PSK) when sender identity matters
+    - Use fresh keypairs for each session when possible
+    - Match KEM curve to your security level (P-256 ≈ 128-bit, P-521 ≈ 256-bit)
+    - Include relevant context in application info
+    - For PSK mode, derive PSKs from strong key agreement
+  </Accordion>
+
+  <Accordion title="Performance Optimization">
+    For Paillier:
+    - Use `SelfEncrypter` when encrypting to yourself (2-3x faster)
+    - Batch operations with `EncryptMany` for parallelism
+    - Cache `PlaintextSpace` and `NonceSpace` for repeated use
+    - Pre-compute frequent scalar multiplications
+    
+    For HPKE:
+    - Reuse contexts for multi-message encryption
+    - Choose appropriate AEAD (ChaCha20 for software, AES-GCM for hardware)
+    - Consider X25519 over P-256 for better performance
+  </Accordion>
+</AccordionGroup>
+
+## Error Handling
+
+```go
+import (
+    "errors"
+    "github.com/bronlabs/bron-crypto/pkg/encryption/paillier"
+    "github.com/bronlabs/bron-crypto/pkg/encryption/hpke"
+)
+
+// Paillier errors
+if errors.Is(err, paillier.ErrInvalidArgument) {
+    // Invalid input (nil values, wrong types)
+} else if errors.Is(err, paillier.ErrInvalidRange) {
+    // Plaintext out of valid range
+}
+
+// HPKE errors
+if errors.Is(err, hpke.ErrInvalidArgument) {
+    // Invalid configuration or inputs
+} else if errors.Is(err, hpke.ErrNotSupported) {
+    // Unsupported algorithm or mode
+}
+```
+
+## Related Topics
+
+<CardGroup cols={2}>
+  <Card title="Multi-Party Computation" icon="users" href="/mpc/secret-sharing">
+    Use Paillier for secure computation protocols
+  </Card>
+  <Card title="Zero-Knowledge Proofs" icon="shield-halved" href="/proofs/sigma-protocols">
+    Prove properties of encrypted data
+  </Card>
+  <Card title="Threshold Signatures" icon="key" href="/threshold-signatures/overview">
+    Use homomorphic encryption in threshold protocols
+  </Card>
+  <Card title="Signatures" icon="signature" href="/primitives/signatures">
+    Combine with signatures for authenticated encryption
+  </Card>
+</CardGroup>

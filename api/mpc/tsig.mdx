@@ -1,0 +1,264 @@
+---
+title: "Threshold Signatures"
+description: "API reference for threshold signature types and operations"
+---
+
+## Overview
+
+The `tsig` package defines common types and interfaces for threshold signature schemes, including threshold BLS (tBLS), threshold ECDSA (tECDSA), and threshold Schnorr (tSchnorr) signatures.
+
+## Core Types
+
+### Shard
+
+A threshold signature shard held by a participant.
+
+```go
+type Shard[
+    PK signatures.PublicKey[PK],
+    S sharing.Share[S],
+    AC accessstructures.Linear,
+] interface {
+    Share() S
+    PublicMaterial[PK, AC]
+    base.Hashable[Shard[PK, S, AC]]
+}
+```
+
+<ParamField path="PK" type="signatures.PublicKey[PK]">
+  The public key type for the signature scheme
+</ParamField>
+
+<ParamField path="S" type="sharing.Share[S]">
+  The secret share type held by this participant
+</ParamField>
+
+<ParamField path="AC" type="accessstructures.Linear">
+  The access structure defining authorized quorums
+</ParamField>
+
+### PublicMaterial
+
+Public material shared among all participants in a threshold signature scheme.
+
+```go
+type PublicMaterial[
+    PK signatures.PublicKey[PK],
+    AC accessstructures.Linear,
+] interface {
+    PublicKey() PK
+    AccessStructure() AC
+}
+```
+
+<ResponseField name="PublicKey" type="PK">
+  Returns the threshold public key
+</ResponseField>
+
+<ResponseField name="AccessStructure" type="AC">
+  Returns the access structure defining which subsets of parties can sign
+</ResponseField>
+
+## Base Implementation
+
+### BasePublicMaterial
+
+Contains the public information for threshold signature verification.
+
+```go
+type BasePublicMaterial[E algebra.PrimeGroupElement[E, S], S algebra.PrimeFieldElement[S]]
+```
+
+<Expandable title="Methods">
+
+#### AccessStructure
+
+```go
+func (spm *BasePublicMaterial[E, S]) AccessStructure() *threshold.Threshold
+```
+
+Returns the threshold access structure defining authorized quorums.
+
+#### PublicKey
+
+```go
+func (spm *BasePublicMaterial[E, S]) PublicKey() E
+```
+
+Returns the threshold public key (first coefficient of the verification vector).
+
+#### PartialPublicKeys
+
+```go
+func (spm *BasePublicMaterial[E, S]) PartialPublicKeys() ds.Map[sharing.ID, *schnorrlike.PublicKey[E, S]]
+```
+
+Returns the map of party IDs to their partial public keys.
+
+#### VerificationVector
+
+```go
+func (spm *BasePublicMaterial[E, S]) VerificationVector() feldman.VerificationVector[E, S]
+```
+
+Returns the Feldman verification vector for the shared secret.
+
+#### Equal
+
+```go
+func (spm *BasePublicMaterial[E, S]) Equal(other *BasePublicMaterial[E, S]) bool
+```
+
+Returns true if this public material equals another.
+
+#### HashCode
+
+```go
+func (spm *BasePublicMaterial[E, S]) HashCode() base.HashCode
+```
+
+Returns a hash code for this public material.
+
+</Expandable>
+
+### BaseShard
+
+Contains a party's secret share and the associated public material.
+
+```go
+type BaseShard[
+    E algebra.PrimeGroupElement[E, S],
+    S algebra.PrimeFieldElement[S],
+]
+```
+
+<Expandable title="Constructor">
+
+#### NewBaseShard
+
+```go
+func NewBaseShard[E algebra.PrimeGroupElement[E, S], S algebra.PrimeFieldElement[S]](
+    share *feldman.Share[S],
+    fv feldman.VerificationVector[E, S],
+    accessStructure *threshold.Threshold,
+) (*BaseShard[E, S], error)
+```
+
+Creates a new base shard from a Feldman share, verification vector, and access structure. It computes the partial public keys for all parties in the access structure.
+
+<ParamField path="share" type="*feldman.Share[S]" required>
+  The party's Feldman secret share
+</ParamField>
+
+<ParamField path="fv" type="feldman.VerificationVector[E, S]" required>
+  The verification vector for share validation
+</ParamField>
+
+<ParamField path="accessStructure" type="*threshold.Threshold" required>
+  The threshold access structure
+</ParamField>
+
+<ResponseField name="shard" type="*BaseShard[E, S]">
+  The newly created shard
+</ResponseField>
+
+<ResponseField name="error" type="error">
+  Error if validation fails or inputs are invalid
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="Methods">
+
+#### Share
+
+```go
+func (sh *BaseShard[E, S]) Share() *feldman.Share[S]
+```
+
+Returns the party's Feldman secret share.
+
+#### Equal
+
+```go
+func (sh *BaseShard[E, S]) Equal(other *BaseShard[E, S]) bool
+```
+
+Returns true if this shard equals another.
+
+#### HashCode
+
+```go
+func (sh *BaseShard[E, S]) HashCode() base.HashCode
+```
+
+Returns a hash code for this shard.
+
+</Expandable>
+
+## Scheme-Specific Shards
+
+### Threshold BLS (tBLS)
+
+See the [tBLS documentation](/threshold-signatures/tbls) for details on creating BLS threshold shards.
+
+<CodeGroup>
+
+```go Short Key Variant
+import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tbls/boldyreva02/keygen"
+
+// Create short key shard (small public key, large signature)
+shard, err := keygen.NewShortKeyShard(dkgOutput)
+```
+
+```go Long Key Variant
+import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tbls/boldyreva02/keygen"
+
+// Create long key shard (large public key, small signature)
+shard, err := keygen.NewLongKeyShard(dkgOutput)
+```
+
+</CodeGroup>
+
+### Threshold Schnorr (tSchnorr)
+
+See the [tSchnorr documentation](/threshold-signatures/tschnorr) for details on creating Schnorr threshold shards.
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tschnorr/lindell22/keygen"
+
+shard, err := keygen.NewShard(dkgOutput)
+```
+
+### Threshold ECDSA (tECDSA)
+
+See the [tECDSA documentation](/threshold-signatures/tecdsa) for details on creating ECDSA threshold shards.
+
+## Errors
+
+### ErrInvalidArgument
+
+```go
+var ErrInvalidArgument = errs.New("invalid argument")
+```
+
+Returned when a function receives an invalid argument.
+
+## Serialization
+
+Both `BasePublicMaterial` and `BaseShard` implement CBOR serialization:
+
+```go
+// Marshal to CBOR
+data, err := shard.MarshalCBOR()
+
+// Unmarshal from CBOR
+var shard BaseShard[E, S]
+err := shard.UnmarshalCBOR(data)
+```
+
+## Related Packages
+
+- [Secret Sharing](/api/mpc/sharing) - Share generation and reconstruction
+- [DKG](/api/mpc/dkg) - Distributed key generation for threshold schemes
+- [Threshold Signatures Guide](/threshold-signatures/overview) - High-level overview of threshold signature schemes

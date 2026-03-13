@@ -1,0 +1,259 @@
+---
+title: "Security Considerations"
+description: "Security best practices, side-channel resistance, and audit information for Bron Crypto"
+---
+
+## Overview
+
+Bron Crypto is designed with security as a top priority, but it's essential to understand the security model, limitations, and best practices when using this library in production.
+
+<Warning>
+  This library is intended for use by **experienced cryptographers and developers** who understand the security implications of the protocols involved. If you are not familiar with the underlying cryptographic primitives, please consult with a cryptography expert before using this library in production.
+</Warning>
+
+## Side-Channel Resistance
+
+This library is **not designed to be fully side-channel resistant**. We build higher-level protocols on top of a side-channel resistant foundation of elliptic curve and big integer operations.
+
+### BoringSSL Foundation
+
+Bron Crypto uses [BoringSSL](https://github.com/google/boringssl) as its cryptographic foundation for low-level operations. BoringSSL provides:
+
+- Side-channel resistant elliptic curve operations
+- Constant-time big integer arithmetic where appropriate
+- Battle-tested cryptographic primitives
+
+<Note>
+  While the foundation is side-channel resistant, **higher-level protocol implementations may not be**. Always consider the specific threat model for your use case.
+</Note>
+
+## Security Audit
+
+The threshold signing packages of this library and all their direct and indirect dependencies have been audited by [Trail of Bits](https://github.com/trailofbits/publications?tab=readme-ov-file#cryptography-reviews).
+
+<Card title="Audit Report" icon="shield-check" href="https://github.com/bronlabs/bron-crypto/tree/main/audits">
+  View the comprehensive audit report in the audits directory:
+  
+  **2026.01 - Bron - MPC - Code Review - Comprehensive Report with Fix Review - PUBLIC.pdf**
+</Card>
+
+### Audit Scope
+
+The audit covers:
+
+- Threshold signature schemes (tSchnorr, tECDSA, tBLS)
+- All direct and indirect dependencies of threshold signatures
+- Cryptographic implementation correctness
+- Memory safety issues
+- Logic errors in protocols
+
+<Info>
+  **Experimental Features**: Everything that is not a direct or indirect dependency of threshold signature schemes is considered experimental and was **not part of the security audit**.
+</Info>
+
+## Supported Versions
+
+Security updates are applied **only to the most recent release**. We strongly recommend always using the latest version of `bron-crypto` to ensure you have the most recent security patches.
+
+```bash
+go get -u github.com/bronlabs/bron-crypto@latest
+```
+
+## Reporting a Vulnerability
+
+<Warning>
+  **Do not disclose security vulnerabilities as public issues or pull requests.**
+</Warning>
+
+We take security vulnerabilities in `bron-crypto` very seriously. If you discover a security vulnerability, please report it privately using one of the methods below.
+
+### Preferred Method: GitHub Security Advisories
+
+We use GitHub's private vulnerability reporting feature for coordinated disclosure:
+
+<Steps>
+  <Step title="Report the vulnerability">
+    Visit [Report a Security Vulnerability](https://github.com/bronlabs/bron-crypto/security/advisories/new) on GitHub.
+  </Step>
+  <Step title="Private discussion">
+    We'll privately discuss the vulnerability with you in a secure environment.
+  </Step>
+  <Step title="Collaborate on a fix">
+    Work with us in a temporary private fork (visible only to you and our security team).
+  </Step>
+  <Step title="Coordinated disclosure">
+    We'll prepare a patch and coordinate public disclosure with you.
+  </Step>
+</Steps>
+
+### Alternative Method: Email
+
+If you cannot use GitHub Security Advisories, email us at:
+
+**[bugbounty@bron.org](mailto:bugbounty@bron.org)**
+
+Please use the [Vulnerability Report Template](https://bugbounty.bron.org/report) when submitting your report.
+
+### Response Timeline
+
+<AccordionGroup>
+  <Accordion title="Acknowledgment" icon="envelope">
+    We will acknowledge receipt of your report within **3 business days**.
+  </Accordion>
+  <Accordion title="Initial Triage" icon="magnifying-glass">
+    We will perform initial triage within **10 business days**.
+  </Accordion>
+  <Accordion title="Fix Development" icon="code">
+    We will work with you to develop and test a fix. Timeline varies based on complexity.
+  </Accordion>
+  <Accordion title="Disclosure" icon="bullhorn">
+    Once a patch is ready, we will coordinate public disclosure with you.
+  </Accordion>
+</AccordionGroup>
+
+### Responsible Disclosure Timeline
+
+We request that you give us **at least 90 days** to work on a fix before public exposure. This timeline may be extended for complex vulnerabilities requiring significant architectural changes.
+
+## Bug Bounty Program
+
+This repository is part of the **Bron Bug Bounty Program**. Security vulnerabilities reported through the proper channels may be eligible for rewards.
+
+<CardGroup cols={2}>
+  <Card title="Program Page" icon="bug" href="https://bugbounty.bron.org/">
+    Learn about the Bron Bug Bounty Program
+  </Card>
+  <Card title="Rewards Table" icon="money-bill" href="https://bugbounty.bron.org/rewards">
+    View CVSS v4.0-based reward ranges
+  </Card>
+  <Card title="Policy" icon="file-lines" href="https://bugbounty.bron.org/policy">
+    Read the Responsible Vulnerability Disclosure Policy
+  </Card>
+  <Card title="Hall of Fame" icon="trophy" href="https://bugbounty.bron.org/hall-of-fame">
+    Security researchers who helped improve Bron's security
+  </Card>
+</CardGroup>
+
+### Eligibility Requirements
+
+To be eligible for bug bounty rewards:
+
+- ✅ You must be the first to report the vulnerability
+- ✅ You must follow responsible disclosure practices (no public disclosure before patch release)
+- ✅ The vulnerability must be in scope (see below)
+- ✅ You must comply with the program's terms and conditions
+
+## Scope
+
+### In Scope
+
+The bug bounty program covers security vulnerabilities in:
+
+<AccordionGroup>
+  <Accordion title="Threshold Signature Schemes" icon="key">
+    - All threshold signature implementations
+    - Direct and indirect dependencies
+    - Key generation, signing, and verification protocols
+  </Accordion>
+  <Accordion title="Cryptographic Flaws" icon="shield-halved">
+    - Cryptographic implementation flaws in production code
+    - Logic errors in protocols
+    - Issues in key generation, signing, or verification
+  </Accordion>
+  <Accordion title="Memory Safety" icon="memory">
+    - Memory safety issues
+    - Buffer overflows
+    - Use-after-free vulnerabilities
+  </Accordion>
+  <Accordion title="BoringSSL Integration" icon="link">
+    - Vulnerabilities in the BoringSSL integration
+    - CGO binding issues
+    - Incorrect usage of BoringSSL APIs
+  </Accordion>
+</AccordionGroup>
+
+### Out of Scope
+
+<Warning>
+  The following are **NOT** covered by the bug bounty program:
+</Warning>
+
+- ❌ Experimental features (not dependencies of threshold signatures)
+- ❌ Vulnerabilities in third-party dependencies (unless they create a bron-crypto-specific security issue)
+- ❌ Issues that require physical access to the device
+- ❌ Remote timing attacks
+- ❌ Social engineering attacks
+- ❌ Denial of service (DDoS) attacks that do not compromise security
+- ❌ Issues in example code or documentation that do not affect the core library
+- ❌ Vulnerabilities in applications using `bron-crypto` (report to those projects instead)
+
+## Security Best Practices
+
+When using `bron-crypto` in production:
+
+<CardGroup cols={2}>
+  <Card title="Stay Updated" icon="arrow-up">
+    Always use the latest released version to get the most recent security patches.
+  </Card>
+  <Card title="Review Documentation" icon="book">
+    Follow our documentation for secure usage patterns and best practices.
+  </Card>
+  <Card title="Dependency Management" icon="boxes-stacked">
+    Keep your dependencies up to date and monitor for security advisories.
+  </Card>
+  <Card title="Random Number Generation" icon="dice">
+    Use secure random number generators (CSPRNG) for cryptographic operations.
+  </Card>
+  <Card title="Key Management" icon="key">
+    Implement proper key management practices including secure storage and rotation.
+  </Card>
+  <Card title="Security Audits" icon="magnifying-glass-chart">
+    Consider security audits for production deployments of critical systems.
+  </Card>
+</CardGroup>
+
+### Secure Random Number Generators
+
+Bron Crypto provides several CSPRNG implementations:
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/base/prng/csprng/nist"
+    "github.com/bronlabs/bron-crypto/pkg/base/prng/csprng/rfc8937"
+    "github.com/bronlabs/bron-crypto/pkg/base/prng/csprng/fkechacha20"
+)
+
+// Use NIST SP 800-90A DRBG
+prng := nist.NewRandomised()
+
+// Or RFC 8937 ChaCha20-based PRNG
+prng := rfc8937.NewRandomised()
+
+// Or FKE ChaCha20 variant
+prng := fkechacha20.NewRandomised()
+```
+
+<Tip>
+  For production use, prefer the NIST or RFC 8937 implementations which are well-standardized.
+</Tip>
+
+## Additional Resources
+
+<CardGroup cols={2}>
+  <Card title="SECURITY.md" icon="file-shield" href="https://github.com/bronlabs/bron-crypto/blob/main/SECURITY.md">
+    Full security policy in the source repository
+  </Card>
+  <Card title="Trail of Bits Audits" icon="building-columns" href="https://github.com/trailofbits/publications#cryptography-reviews">
+    Other cryptography reviews by Trail of Bits
+  </Card>
+  <Card title="Report Security Issue" icon="triangle-exclamation" href="https://github.com/bronlabs/bron-crypto/security/advisories/new">
+    Report a vulnerability privately
+  </Card>
+  <Card title="Bug Bounty Program" icon="bug-slash" href="https://bugbounty.bron.org/">
+    Learn about rewards for security research
+  </Card>
+</CardGroup>
+
+---
+
+**Thank you for helping keep Bron and the open source community safe!**

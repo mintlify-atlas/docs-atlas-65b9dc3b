@@ -1,0 +1,649 @@
+---
+title: "Number Theory"
+description: "Number theory primitives for cryptographic applications including modular arithmetic, CRT, and prime generation"
+---
+
+The `nt` package provides foundational number theory primitives for cryptographic applications, including constant-time arithmetic, modular operations, Chinese Remainder Theorem (CRT), and prime number generation.
+
+## Core Types
+
+### Nat (Natural Number)
+
+Constant-time arbitrary precision natural number implementation.
+
+```go
+type Nat saferith.Nat
+```
+
+<Expandable title="Constructor Functions">
+
+<ResponseField name="NatZero" type="*Nat">
+```go
+func NatZero() *Nat
+```
+Returns a new Nat representing zero.
+</ResponseField>
+
+<ResponseField name="NatOne" type="*Nat">
+```go
+func NatOne() *Nat
+```
+Returns a new Nat representing one.
+</ResponseField>
+
+<ResponseField name="NatTwo" type="*Nat">
+```go
+func NatTwo() *Nat
+```
+Returns a new Nat representing two.
+</ResponseField>
+
+<ResponseField name="NatThree" type="*Nat">
+```go
+func NatThree() *Nat
+```
+Returns a new Nat representing three.
+</ResponseField>
+
+<ResponseField name="NewNat" type="*Nat">
+```go
+func NewNat(value uint64) *Nat
+```
+Returns a new Nat initialized to the given uint64 value.
+</ResponseField>
+
+<ResponseField name="NewNatFromBytes" type="*Nat">
+```go
+func NewNatFromBytes(n []byte) *Nat
+```
+Creates a Nat from a big-endian byte slice.
+</ResponseField>
+
+<ResponseField name="NewNatFromBig" type="*Nat">
+```go
+func NewNatFromBig(n *big.Int, capacity int) *Nat
+```
+Creates a Nat from a big.Int with the given capacity.
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="Basic Operations">
+
+<ResponseField name="Set" type="void">
+```go
+func (n *Nat) Set(v *Nat)
+```
+Sets n to the value of v.
+</ResponseField>
+
+<ResponseField name="Clone" type="*Nat">
+```go
+func (n *Nat) Clone() *Nat
+```
+Returns a copy of n.
+</ResponseField>
+
+<ResponseField name="Lift" type="*Int">
+```go
+func (n *Nat) Lift() *Int
+```
+Converts n to an Int.
+</ResponseField>
+
+<ResponseField name="Add" type="void">
+```go
+func (n *Nat) Add(lhs, rhs *Nat)
+```
+Sets n = lhs + rhs.
+</ResponseField>
+
+<ResponseField name="AddCap" type="void">
+```go
+func (n *Nat) AddCap(lhs, rhs *Nat, capacity int)
+```
+Sets n = lhs + rhs modulo 2^capacity. If capacity < 0, uses max(lhs.AnnouncedLen(), rhs.AnnouncedLen()) + 1.
+</ResponseField>
+
+</Expandable>
+
+### Int (Signed Integer)
+
+Constant-time arbitrary precision signed integer implementation.
+
+```go
+type Int saferith.Int
+```
+
+<Expandable title="Constructor Functions">
+
+<ResponseField name="IntZero" type="*Int">
+```go
+func IntZero() *Int
+```
+Returns a new Int set to 0.
+</ResponseField>
+
+<ResponseField name="IntOne" type="*Int">
+```go
+func IntOne() *Int
+```
+Returns a new Int set to 1.
+</ResponseField>
+
+<ResponseField name="NewInt" type="*Int">
+```go
+func NewInt(value int64) *Int
+```
+Creates a new Int set to the given int64 value.
+</ResponseField>
+
+<ResponseField name="NewIntFromBytes" type="*Int">
+```go
+func NewIntFromBytes(b []byte) *Int
+```
+Creates a new Int from a big-endian byte slice.
+</ResponseField>
+
+<ResponseField name="NewIntFromBig" type="*Int">
+```go
+func NewIntFromBig(n *big.Int, capacity int) *Int
+```
+Creates a new Int from a big.Int with the given capacity.
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="Operations">
+
+<ResponseField name="Abs" type="void">
+```go
+func (i *Int) Abs(x *Int)
+```
+Sets i = |x|.
+</ResponseField>
+
+<ResponseField name="Add" type="void">
+```go
+func (i *Int) Add(lhs, rhs *Int)
+```
+Sets i = lhs + rhs.
+</ResponseField>
+
+<ResponseField name="AddCap" type="void">
+```go
+func (i *Int) AddCap(lhs, rhs *Int, capacity int)
+```
+Sets i = lhs + rhs with the specified capacity. When capacity < 0, uses max(lhs.AnnouncedLen(), rhs.AnnouncedLen()) + 1.
+</ResponseField>
+
+</Expandable>
+
+### Modulus
+
+Wrapper around a natural number representing a modulus for modular arithmetic.
+
+```go
+type Modulus struct {
+    // Internal implementation
+}
+```
+
+<Expandable title="Constructor">
+
+<ResponseField name="NewModulus" type="(*Modulus, ct.Bool)">
+```go
+func NewModulus(n *Nat) (*Modulus, ct.Bool)
+```
+Creates a new Modulus from a Nat. Returns the modulus and a constant-time boolean indicating success.
+</ResponseField>
+
+<ResponseField name="NewModulusFromBytesBE" type="(*Modulus, ct.Bool)">
+```go
+func NewModulusFromBytesBE(input []byte) (*Modulus, ct.Bool)
+```
+Creates a modulus from big-endian bytes.
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="Methods">
+
+<ResponseField name="Big" type="*big.Int">
+```go
+func (m *Modulus) Big() *big.Int
+```
+Returns the big.Int representation of the modulus.
+</ResponseField>
+
+<ResponseField name="Random" type="(*Nat, error)">
+```go
+func (m *Modulus) Random(prng io.Reader) (*Nat, error)
+```
+Returns a random Nat in [0, m).
+</ResponseField>
+
+<ResponseField name="Mod" type="void">
+```go
+func (m *Modulus) Mod(out, x *Nat)
+```
+Sets out = x (mod m).
+</ResponseField>
+
+<ResponseField name="ModAdd" type="void">
+```go
+func (m *Modulus) ModAdd(out, x, y *Nat)
+```
+Sets out = (x + y) (mod m).
+</ResponseField>
+
+<ResponseField name="ModSub" type="void">
+```go
+func (m *Modulus) ModSub(out, x, y *Nat)
+```
+Sets out = (x - y) (mod m).
+</ResponseField>
+
+<ResponseField name="ModMul" type="void">
+```go
+func (m *Modulus) ModMul(out, x, y *Nat)
+```
+Sets out = (x * y) (mod m).
+</ResponseField>
+
+<ResponseField name="ModInv" type="ct.Bool">
+```go
+func (m *Modulus) ModInv(out, a *Nat) ct.Bool
+```
+Sets out = a^{-1} (mod m). Returns constant-time boolean indicating if inverse exists.
+</ResponseField>
+
+<ResponseField name="ModExp" type="void">
+```go
+func (m *Modulus) ModExp(out, base, exp *Nat)
+```
+Sets out = (base ^ exp) (mod m).
+</ResponseField>
+
+</Expandable>
+
+## Modular Arithmetic
+
+### Arithmetic Interface
+
+Generic interface for modular arithmetic operations.
+
+```go
+type Arithmetic interface {
+    Modulus() *numct.Modulus
+    MultiplicativeOrder() algebra.Cardinal
+    ModMul(out, a, b *numct.Nat)
+    ModDiv(out, a, b *numct.Nat) ct.Bool
+    ModExp(out, base, exp *numct.Nat)
+    ModExpI(out, base *numct.Nat, exp *numct.Int)
+    MultiBaseExp(out []*numct.Nat, bases []*numct.Nat, exp *numct.Nat)
+    ModInv(out, a *numct.Nat) ct.Bool
+}
+```
+
+<ParamField path="Modulus" type="*numct.Modulus">
+  Returns the modulus used in the modular arithmetic
+</ParamField>
+
+<ParamField path="MultiplicativeOrder" type="algebra.Cardinal">
+  Returns the multiplicative order of the modulus
+</ParamField>
+
+<ParamField path="ModMul" type="void">
+  Computes out = (a * b) mod m
+</ParamField>
+
+<ParamField path="ModDiv" type="ct.Bool">
+  Computes out = (a / b) mod m, returns success flag
+</ParamField>
+
+<ParamField path="ModExp" type="void">
+  Computes out = (base ^ exp) mod m
+</ParamField>
+
+<ParamField path="ModExpI" type="void">
+  Computes out = (base ^ exp) mod m, where exp is a signed integer
+</ParamField>
+
+<ParamField path="MultiBaseExp" type="void">
+  Computes out[i] = (bases[i] ^ exp) mod m for all i
+</ParamField>
+
+<ParamField path="ModInv" type="ct.Bool">
+  Computes out = (a^{-1}) mod m, returns success flag
+</ParamField>
+
+## Chinese Remainder Theorem (CRT)
+
+### CRT Parameters
+
+Precomputed parameters for efficient CRT recombination.
+
+```go
+type Params struct {
+    P    *numct.Modulus
+    QNat *numct.Nat
+    QInv *numct.Nat
+    Cap  int
+}
+```
+
+<Expandable title="Precompute">
+
+```go
+func Precompute(p, q *numct.Nat) (params *Params, ok ct.Bool)
+```
+
+Precomputes CRT parameters for moduli p and q.
+
+<ParamField path="p" type="*numct.Nat">
+  First modulus
+</ParamField>
+
+<ParamField path="q" type="*numct.Nat">
+  Second modulus (must be coprime to p)
+</ParamField>
+
+<ResponseField name="params" type="*Params">
+  Precomputed CRT parameters
+</ResponseField>
+
+<ResponseField name="ok" type="ct.Bool">
+  Constant-time boolean indicating if p and q are coprime
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="Recombine">
+
+```go
+func (prm *Params) Recombine(mp, mq *numct.Nat) *numct.Nat
+```
+
+Reconstructs m (mod p*q) from residues (mp, mq) using the formula:
+```
+m = mq + q * ((mp - mq) * qInv mod p)
+```
+
+<ParamField path="mp" type="*numct.Nat">
+  Residue modulo p
+</ParamField>
+
+<ParamField path="mq" type="*numct.Nat">
+  Residue modulo q
+</ParamField>
+
+<ResponseField name="return" type="*numct.Nat">
+  Reconstructed value m (mod p*q)
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="Recombine (one-shot)">
+
+```go
+func Recombine(mp, mq, p, q *numct.Nat) (result *numct.Nat, ok ct.Bool)
+```
+
+One-shot variant that computes q^{-1} (mod p) on the fly.
+
+<ParamField path="mp" type="*numct.Nat">
+  Residue modulo p
+</ParamField>
+
+<ParamField path="mq" type="*numct.Nat">
+  Residue modulo q
+</ParamField>
+
+<ParamField path="p" type="*numct.Nat">
+  First modulus
+</ParamField>
+
+<ParamField path="q" type="*numct.Nat">
+  Second modulus
+</ParamField>
+
+<ResponseField name="result" type="*numct.Nat">
+  Reconstructed value
+</ResponseField>
+
+<ResponseField name="ok" type="ct.Bool">
+  Success indicator
+</ResponseField>
+
+</Expandable>
+
+### Extended CRT Parameters
+
+Extended parameters with additional decomposition functionality.
+
+```go
+type ParamsExtended struct {
+    Params
+    PNat *numct.Nat
+    Q    *numct.Modulus
+    M    *numct.Modulus
+}
+```
+
+<Expandable title="NewParamsExtended">
+
+```go
+func NewParamsExtended(p, q *numct.Modulus) (params *ParamsExtended, ok ct.Bool)
+```
+
+Constructs extended CRT parameters from given moduli p and q.
+
+</Expandable>
+
+<Expandable title="Modulus">
+
+```go
+func (prmx *ParamsExtended) Modulus() *numct.Modulus
+```
+
+Returns the combined modulus N = p * q.
+
+</Expandable>
+
+<Expandable title="Decompose">
+
+```go
+func (prmx *ParamsExtended) Decompose(m *numct.Modulus) (mp, mq *numct.Nat)
+```
+
+Returns (m mod p, m mod q). Automatically chooses parallel or serial computation based on modulus size.
+
+<ParamField path="m" type="*numct.Modulus">
+  Value to decompose
+</ParamField>
+
+<ResponseField name="mp" type="*numct.Nat">
+  m mod p
+</ResponseField>
+
+<ResponseField name="mq" type="*numct.Nat">
+  m mod q
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="DecomposeParallel">
+
+```go
+func (prmx *ParamsExtended) DecomposeParallel(m *numct.Modulus) (mp, mq *numct.Nat)
+```
+
+Returns (m mod p, m mod q), computed in parallel using goroutines.
+
+</Expandable>
+
+<Expandable title="DecomposeSerial">
+
+```go
+func (prmx *ParamsExtended) DecomposeSerial(m *numct.Modulus) (mp, mq *numct.Nat)
+```
+
+Returns (m mod p, m mod q), computed serially.
+
+</Expandable>
+
+## Prime Number Generation
+
+### PrimeSamplable Interface
+
+Interface for types that can sample prime numbers.
+
+```go
+type PrimeSamplable[E algebra.NatPlusLike[E]] interface {
+    FromBig(*big.Int) (E, error)
+}
+```
+
+### Miller-Rabin Iterations
+
+<Expandable title="MillerRabinChecks">
+
+```go
+func MillerRabinChecks(bits uint) int
+```
+
+Returns the number of Miller-Rabin iterations required for a given bit length to achieve the desired statistical security level.
+
+<ParamField path="bits" type="uint">
+  Bit length of the number to test
+</ParamField>
+
+<ResponseField name="return" type="int">
+  Number of Miller-Rabin iterations required
+</ResponseField>
+
+</Expandable>
+
+### Prime Generation Functions
+
+<Expandable title="GenerateSafePrime">
+
+```go
+func GenerateSafePrime[N algebra.NatPlusLike[N]](set PrimeSamplable[N], bits uint) (N, error)
+```
+
+Generates a safe prime p = 2q + 1 where both p and q are prime.
+
+<ParamField path="set" type="PrimeSamplable[N]">
+  Structure for sampling prime numbers
+</ParamField>
+
+<ParamField path="bits" type="uint">
+  Bit length of the safe prime (must be at least 3)
+</ParamField>
+
+<ResponseField name="return" type="(N, error)">
+  Safe prime of the specified bit length or error
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="GenerateSafePrimePair">
+
+```go
+func GenerateSafePrimePair[N algebra.NatPlusLike[N]](set PrimeSamplable[N], bits uint) (p, q N, err error)
+```
+
+Generates two distinct safe primes of the specified bit length.
+
+<ParamField path="set" type="PrimeSamplable[N]">
+  Structure for sampling prime numbers
+</ParamField>
+
+<ParamField path="bits" type="uint">
+  Bit length for each safe prime
+</ParamField>
+
+<ResponseField name="p" type="N">
+  First safe prime
+</ResponseField>
+
+<ResponseField name="q" type="N">
+  Second safe prime
+</ResponseField>
+
+<ResponseField name="err" type="error">
+  Error if generation fails
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="GeneratePrimePair">
+
+```go
+func GeneratePrimePair[N algebra.NatPlusLike[N]](set PrimeSamplable[N], bits uint, prng io.Reader) (p, q N, err error)
+```
+
+Generates two distinct prime numbers of the specified bit length using RSA key generation.
+
+<ParamField path="set" type="PrimeSamplable[N]">
+  Structure for sampling prime numbers
+</ParamField>
+
+<ParamField path="bits" type="uint">
+  Bit length for each prime
+</ParamField>
+
+<ParamField path="prng" type="io.Reader">
+  Random number generator
+</ParamField>
+
+<ResponseField name="p" type="N">
+  First prime
+</ResponseField>
+
+<ResponseField name="q" type="N">
+  Second prime
+</ResponseField>
+
+<ResponseField name="err" type="error">
+  Error if generation fails
+</ResponseField>
+
+</Expandable>
+
+## Cardinal Numbers
+
+### Cardinal Type
+
+Type alias for representing cardinality of algebraic structures.
+
+```go
+type Cardinal = acrtp.Cardinal
+```
+
+Used throughout the library to represent the size (order) of finite algebraic structures like groups, rings, and fields.
+
+## Error Types
+
+<ResponseField name="ErrInvalidSize" type="error">
+  Invalid size parameter
+</ResponseField>
+
+<ResponseField name="ErrIsNil" type="error">
+  Nil structure or parameter
+</ResponseField>
+
+## Security Considerations
+
+- All arithmetic operations in `numct` are **constant-time** to prevent timing side-channel attacks
+- Prime generation uses cryptographically secure random number generators
+- Miller-Rabin iteration counts are calibrated for statistical security based on NIST recommendations
+- CRT operations maintain constant-time guarantees through careful implementation
+
+## Performance Notes
+
+- **Parallel decomposition** is automatically used for CRT decomposition when modulus exceeds 4096 bits
+- **Precomputed parameters** significantly improve performance when performing multiple CRT operations with the same moduli
+- All operations use optimized assembly implementations when available via CGO

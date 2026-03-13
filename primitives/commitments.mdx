@@ -1,0 +1,302 @@
+---
+title: "Commitment Schemes"
+description: "Cryptographic commitment schemes including Pedersen and hash-based commitments"
+---
+
+## Overview
+
+Bron Crypto provides cryptographic commitment schemes that allow a party to commit to a value while keeping it hidden, with the ability to reveal it later. The library implements both homomorphic Pedersen commitments and hash-based commitments.
+
+## Commitment Interface
+
+All commitment schemes implement a common interface:
+
+```go pkg/commitments/commitments.go
+type Scheme[K Key, W Witness, M Message, C Commitment[C], 
+    COM Committer[W, M, C], VF Verifier[W, M, C]] interface {
+    Name() Name
+    Committer(...CommitterOption[COM, W, M, C]) (COM, error)
+    Verifier(...VerifierOption[VF, W, M, C]) (VF, error)
+    Key() K
+}
+```
+
+### Core Types
+
+- **Key**: Scheme configuration or CRS (Common Reference String) material
+- **Message**: The plaintext value being committed
+- **Witness**: The randomness used to hide the message
+- **Commitment**: The opaque commitment value
+
+## Pedersen Commitments
+
+Pedersen commitments are homomorphic commitments based on the discrete logarithm problem. They allow for efficient zero-knowledge proofs and multi-party computation.
+
+### Scheme Properties
+
+<CardGroup cols={2}>
+  <Card title="Perfectly Hiding" icon="eye-slash">
+    The commitment reveals no information about the message
+  </Card>
+  <Card title="Computationally Binding" icon="lock">
+    Cannot change the committed value (under discrete log assumption)
+  </Card>
+  <Card title="Homomorphic" icon="plus">
+    Supports addition of commitments and scalar multiplication
+  </Card>
+  <Card title="Re-randomizable" icon="shuffle">
+    Commitments can be re-randomized without knowing the message
+  </Card>
+</CardGroup>
+
+### Creating a Pedersen Scheme
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/commitments/pedersen"
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/secp256k1"
+)
+
+// Create a Pedersen key with custom generators
+curve := secp256k1.Secp256k1()
+g := curve.Generator()
+h := curve.ScalarBaseMul(someScalar) // Second generator
+
+key, err := pedersen.NewKey(g, h)
+if err != nil {
+    return err
+}
+
+// Create the scheme
+scheme, err := pedersen.NewScheme(key)
+if err != nil {
+    return err
+}
+```
+
+### Committing to Messages
+
+```go
+// Create a committer
+committer, err := scheme.Committer()
+if err != nil {
+    return err
+}
+
+// Commit to a message with fresh randomness
+message := pedersen.NewMessage(scalarValue)
+commitment, witness, err := committer.Commit(message, rand.Reader)
+if err != nil {
+    return err
+}
+
+// Or commit with specific witness
+witness := pedersen.NewWitness(randomScalar)
+commitment, err := committer.CommitWithWitness(message, witness)
+```
+
+### Verifying Commitments
+
+```go
+// Create a verifier
+verifier, err := scheme.Verifier()
+if err != nil {
+    return err
+}
+
+// Verify a commitment opening
+err = verifier.Verify(commitment, message, witness)
+if err != nil {
+    // Verification failed
+    return err
+}
+```
+
+### Homomorphic Operations
+
+Pedersen commitments support homomorphic addition:
+
+```go
+// Add two commitments: Com(m1) + Com(m2) = Com(m1 + m2)
+sum := commitment1.Add(commitment2)
+
+// Multiply by scalar: k * Com(m) = Com(k * m)
+scaled := commitment.ScalarOp(scalar)
+
+// Re-randomize a commitment
+newCommitment, shift, err := commitment.ReRandomise(key, rand.Reader)
+```
+
+## Hash-Based Commitments
+
+Hash-based commitments use HMAC with BLAKE2b for non-malleable, efficient commitments. They are suitable for protocols that don't require homomorphic properties.
+
+### Scheme Properties
+
+<CardGroup cols={2}>
+  <Card title="Computationally Hiding" icon="shield">
+    Security based on HMAC-BLAKE2b
+  </Card>
+  <Card title="Perfectly Binding" icon="lock">
+    Impossible to find two openings for the same commitment
+  </Card>
+  <Card title="Efficient" icon="gauge-high">
+    Fast computation with small commitment size (32 bytes)
+  </Card>
+  <Card title="Non-Malleable" icon="shield-check">
+    HMAC construction prevents malleability attacks
+  </Card>
+</CardGroup>
+
+### Creating a Hash-Based Scheme
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/commitments/hash"
+    "github.com/bronlabs/bron-crypto/pkg/network"
+)
+
+// Derive key from session ID and CRS
+sid := network.NewSID()
+dst := "MyProtocol-Commitment"
+crs := []byte("common reference string")
+
+key, err := hash_comm.NewKeyFromCRSBytes(sid, dst, crs)
+if err != nil {
+    return err
+}
+
+// Create the scheme
+scheme, err := hash_comm.NewScheme(key)
+if err != nil {
+    return err
+}
+```
+
+### Committing and Verifying
+
+```go
+// Create committer
+committer, err := scheme.Committer()
+if err != nil {
+    return err
+}
+
+// Commit to arbitrary data
+message := hash_comm.Message([]byte("secret value"))
+commitment, witness, err := committer.Commit(message, rand.Reader)
+if err != nil {
+    return err
+}
+
+// Verify opening
+verifier, err := scheme.Verifier()
+if err != nil {
+    return err
+}
+
+err = verifier.Verify(commitment, message, witness)
+if err != nil {
+    // Verification failed
+}
+```
+
+## Commitment Types
+
+### Standard Commitments
+
+Implement basic commit-reveal functionality:
+
+```go
+type Commitment[C any] interface {
+    Equal(C) bool
+    Bytes() []byte
+}
+```
+
+### Re-Randomizable Commitments
+
+Support re-randomization without knowledge of the message:
+
+```go
+type ReRandomisableCommitment[C Commitment[C], W Witness, K Key] interface {
+    Commitment[C]
+    ReRandomiseWithWitness(K, W) (C, error)
+    ReRandomise(K, io.Reader) (C, W, error)
+}
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Choosing a Commitment Scheme">
+    Use **Pedersen commitments** when you need:
+    - Homomorphic properties for MPC protocols
+    - Zero-knowledge proofs
+    - Threshold cryptography
+    
+    Use **hash-based commitments** when you need:
+    - Simple commit-reveal protocols
+    - Maximum efficiency
+    - Non-interactive commitments
+  </Accordion>
+
+  <Accordion title="Generating Keys Securely">
+    For Pedersen commitments:
+    - Ensure the discrete log between generators is unknown
+    - Use a trusted setup or MPC to generate keys
+    - Never reuse generators across different schemes
+    
+    For hash-based commitments:
+    - Derive keys from a session ID and protocol-specific DST
+    - Include all relevant context in the CRS
+    - Use unique keys per protocol instance
+  </Accordion>
+
+  <Accordion title="Witness Management">
+    - Store witnesses securely until revelation
+    - Use cryptographically secure randomness (crypto/rand)
+    - Never reuse witnesses across commitments
+    - For Pedersen, witness size equals scalar field size
+    - For hash-based, witness is 32 bytes (256 bits)
+  </Accordion>
+
+  <Accordion title="Verification">
+    - Always verify commitment openings before accepting them
+    - Handle verification errors appropriately
+    - For batch verification, verify all or fail entire batch
+    - Consider caching verifiers for repeated use
+  </Accordion>
+</AccordionGroup>
+
+## Error Handling
+
+Commitment operations may fail in several scenarios:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/commitments/pedersen"
+
+// Check for specific error types
+if errors.Is(err, pedersen.ErrInvalidArgument) {
+    // Invalid input parameters
+} else if errors.Is(err, pedersen.ErrVerificationFailed) {
+    // Commitment verification failed
+}
+```
+
+## Related Topics
+
+<CardGroup cols={2}>
+  <Card title="Zero-Knowledge Proofs" icon="shield-halved" href="/proofs/sigma-protocols">
+    Use commitments in zero-knowledge protocols
+  </Card>
+  <Card title="Multi-Party Computation" icon="users" href="/mpc/secret-sharing">
+    Pedersen commitments in MPC protocols
+  </Card>
+  <Card title="Threshold Signatures" icon="key" href="/threshold-signatures/overview">
+    Commitments in distributed key generation
+  </Card>
+  <Card title="Hashing" icon="hashtag" href="/primitives/hashing">
+    Underlying hash functions and protocols
+  </Card>
+</CardGroup>

@@ -1,0 +1,469 @@
+---
+title: 'Signatures'
+description: 'API reference for signature schemes in Bron Crypto'
+---
+
+## Overview
+
+The signatures package provides digital signature schemes with support for standard, batch, and aggregate signatures. It includes key generation, signing, and verification operations.
+
+## Core Types
+
+### Name
+
+```go
+type Name string
+```
+
+Identifies a signature scheme implementation.
+
+### PrivateKey
+
+```go
+type PrivateKey[SK any] base.Equatable[SK]
+```
+
+Represents a private signing key.
+
+### PublicKey
+
+```go
+type PublicKey[PK any] interface {
+    base.Clonable[PK]
+    base.Hashable[PK]
+}
+```
+
+Represents a public verification key. Must be clonable and hashable.
+
+### AggregatablePublicKey
+
+```go
+type AggregatablePublicKey[PK any] interface {
+    PublicKey[PK]
+    algebra.MaybeSummand[PK]
+}
+```
+
+Public key that can be aggregated with other public keys.
+
+### Message
+
+```go
+type Message any
+```
+
+The message being signed.
+
+### Signature
+
+```go
+type Signature[S any] interface {
+    base.Clonable[S]
+    base.Hashable[S]
+}
+```
+
+Represents a digital signature. Must be clonable and hashable.
+
+### IncrementallyAggregatableSignature
+
+```go
+type IncrementallyAggregatableSignature[S any] interface {
+    Signature[S]
+    algebra.MaybeSummand[S]
+}
+```
+
+Signature that can be incrementally aggregated with other signatures.
+
+## Key Generation
+
+### KeyGenerator
+
+```go
+type KeyGenerator[SK PrivateKey[SK], PK PublicKey[PK]] interface {
+    Generate(prng io.Reader) (SK, PK, error)
+}
+```
+
+Generates public/private key pairs for signing.
+
+<ParamField path="Generate" type="function">
+  Generates a fresh key pair using the provided randomness source.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="prng" type="io.Reader" required>
+      Pseudo-random number generator for key generation
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="privateKey" type="SK">
+      The generated private signing key
+    </ResponseField>
+    <ResponseField name="publicKey" type="PK">
+      The corresponding public verification key
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if key generation fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### ExtendedKeyGenerator
+
+```go
+type ExtendedKeyGenerator[SK PrivateKey[SK], PK PublicKey[PK]] interface {
+    KeyGenerator[SK, PK]
+    GenerateWithSeed(ikm []byte) (SK, PK, error)
+}
+```
+
+Key generator with deterministic key derivation from seed material.
+
+<ParamField path="GenerateWithSeed" type="function">
+  Generates a key pair deterministically from input key material.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="ikm" type="[]byte" required>
+      Input key material (seed)
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="privateKey" type="SK">
+      The generated private key
+    </ResponseField>
+    <ResponseField name="publicKey" type="PK">
+      The corresponding public key
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if key generation fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+## Signing
+
+### Signer
+
+```go
+type Signer[M Message, S Signature[S]] interface {
+    Sign(message M) (S, error)
+}
+```
+
+Signs individual messages.
+
+<ParamField path="Sign" type="function">
+  Creates a signature for the given message.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="message" type="M" required>
+      The message to sign
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="signature" type="S">
+      The generated signature
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if signing fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### BatchSigner
+
+```go
+type BatchSigner[M Message, S Signature[S]] interface {
+    Signer[M, S]
+    BatchSign(...M) ([]S, error)
+}
+```
+
+Signs multiple messages efficiently in a batch.
+
+<ParamField path="BatchSign" type="function">
+  Creates signatures for multiple messages in a single operation.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="messages" type="...M" required>
+      Variadic list of messages to sign
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="signatures" type="[]S">
+      List of signatures, one per message
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if batch signing fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### AggregateSigner
+
+```go
+type AggregateSigner[M Message, S Signature[S], AG Signature[AG]] interface {
+    Signer[M, S]
+    AggregateSign(messages ...M) (AG, error)
+}
+```
+
+Signs multiple messages and produces a single aggregate signature.
+
+<ParamField path="AggregateSign" type="function">
+  Creates a single aggregate signature for multiple messages.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="messages" type="...M" required>
+      Variadic list of messages to sign
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="aggregateSignature" type="AG">
+      Single aggregated signature
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if aggregate signing fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+## Verification
+
+### Verifier
+
+```go
+type Verifier[PK PublicKey[PK], M Message, S Signature[S]] interface {
+    Verify(S, PK, M) error
+}
+```
+
+Verifies signatures against messages and public keys.
+
+<ParamField path="Verify" type="function">
+  Verifies that a signature is valid for the given message and public key.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="signature" type="S" required>
+      The signature to verify
+    </ResponseField>
+    <ResponseField name="publicKey" type="PK" required>
+      The public verification key
+    </ResponseField>
+    <ResponseField name="message" type="M" required>
+      The message that was signed
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="error" type="error">
+      Error if verification fails, nil if successful
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### AggregateVerifier
+
+```go
+type AggregateVerifier[PK PublicKey[PK], M Message, S Signature[S], AG Signature[AG]] interface {
+    Verifier[PK, M, S]
+    AggregateVerify(AG, []PK, []M) error
+}
+```
+
+Verifies aggregate signatures.
+
+<ParamField path="AggregateVerify" type="function">
+  Verifies an aggregate signature against multiple public keys and messages.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="aggregateSignature" type="AG" required>
+      The aggregate signature to verify
+    </ResponseField>
+    <ResponseField name="publicKeys" type="[]PK" required>
+      List of public keys
+    </ResponseField>
+    <ResponseField name="messages" type="[]M" required>
+      List of corresponding messages
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="error" type="error">
+      Error if verification fails, nil if successful
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### BatchVerifier
+
+```go
+type BatchVerifier[PK PublicKey[PK], M Message, S Signature[S]] interface {
+    Verifier[PK, M, S]
+    BatchVerify([]S, []PK, []M) error
+}
+```
+
+Verifies multiple signatures efficiently in a batch.
+
+<ParamField path="BatchVerify" type="function">
+  Verifies multiple signatures in a single operation.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="signatures" type="[]S" required>
+      List of signatures to verify
+    </ResponseField>
+    <ResponseField name="publicKeys" type="[]PK" required>
+      List of corresponding public keys
+    </ResponseField>
+    <ResponseField name="messages" type="[]M" required>
+      List of corresponding messages
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="error" type="error">
+      Error if any verification fails, nil if all successful
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### BatchAggregateVerifier
+
+```go
+type BatchAggregateVerifier[PK PublicKey[PK], M Message, S Signature[S], AG Signature[AG]] interface {
+    Verifier[PK, M, S]
+    BatchAggregateVerify([]AG, []PK, [][]M) error
+}
+```
+
+Verifies multiple aggregate signatures in a batch.
+
+<ParamField path="BatchAggregateVerify" type="function">
+  Verifies multiple aggregate signatures efficiently.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="aggregateSignatures" type="[]AG" required>
+      List of aggregate signatures to verify
+    </ResponseField>
+    <ResponseField name="publicKeys" type="[]PK" required>
+      List of public keys
+    </ResponseField>
+    <ResponseField name="messages" type="[][]M" required>
+      List of message lists, one per aggregate signature
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+## Scheme Interfaces
+
+### Scheme
+
+```go
+type Scheme[SK PrivateKey[SK], PK PublicKey[PK], M Message, S Signature[S],
+            KG KeyGenerator[SK, PK], SG Signer[M, S], VF Verifier[PK, M, S]] interface {
+    Name() Name
+    Keygen(...KeyGeneratorOption[KG, SK, PK]) (KG, error)
+    Signer(SK, ...SignerOption[SG, M, S]) (SG, error)
+    Verifier(...VerifierOption[VF, PK, M, S]) (VF, error)
+}
+```
+
+Complete signature scheme with key generation, signing, and verification.
+
+<ParamField path="Name" type="function">
+  Returns the identifier of the signature scheme.
+</ParamField>
+
+<ParamField path="Keygen" type="function">
+  Returns a configured key generator.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="options" type="...KeyGeneratorOption[KG, SK, PK]">
+      Variadic functional options
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="Signer" type="function">
+  Returns a configured signer for the given private key.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="privateKey" type="SK" required>
+      The private key for signing
+    </ResponseField>
+    <ResponseField name="options" type="...SignerOption[SG, M, S]">
+      Variadic functional options
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="Verifier" type="function">
+  Returns a configured verifier.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="options" type="...VerifierOption[VF, PK, M, S]">
+      Variadic functional options
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### AggregatableScheme
+
+```go
+type AggregatableScheme[SK PrivateKey[SK], PK AggregatablePublicKey[PK], 
+                        M Message, S IncrementallyAggregatableSignature[S],
+                        KG KeyGenerator[SK, PK], SG Signer[M, S], 
+                        VF AggregateVerifier[PK, M, S, AG], AG Signature[AG]] interface {
+    Scheme[SK, PK, M, S, KG, SG, VF]
+    AggregateSignatures(...S) (AG, error)
+}
+```
+
+Signature scheme with aggregate signature support.
+
+<ParamField path="AggregateSignatures" type="function">
+  Aggregates multiple individual signatures into a single aggregate signature.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="signatures" type="...S" required>
+      Variadic list of signatures to aggregate
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="aggregateSignature" type="AG">
+      Single aggregated signature
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if aggregation fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### BatchableScheme
+
+```go
+type BatchableScheme[SK PrivateKey[SK], PK PublicKey[PK], M Message, S Signature[S],
+                     KG KeyGenerator[SK, PK], SG BatchSigner[M, S], 
+                     VF BatchVerifier[PK, M, S]] 
+    Scheme[SK, PK, M, S, KG, SG, VF]
+```
+
+Signature scheme with batch signing and verification support.
+
+## Related Packages
+
+- **github.com/bronlabs/bron-crypto/pkg/base** - Base types and interfaces
+- **github.com/bronlabs/bron-crypto/pkg/base/algebra** - Algebraic structures
+
+## Source
+
+Reference: `pkg/signatures/signatures.go`

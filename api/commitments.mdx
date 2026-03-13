@@ -1,0 +1,290 @@
+---
+title: 'Commitments'
+description: 'API reference for commitment schemes in Bron Crypto'
+---
+
+## Overview
+
+The commitments package provides cryptographic commitment schemes with support for homomorphic operations. A commitment scheme allows a party to commit to a value while keeping it hidden, with the ability to reveal it later.
+
+## Core Types
+
+### Name
+
+```go
+type Name string
+```
+
+Identifies a commitment scheme implementation.
+
+### Key
+
+```go
+type Key any
+```
+
+Represents scheme configuration or Common Reference String (CRS) material.
+
+### Message
+
+```go
+type Message any
+```
+
+The plaintext being committed to.
+
+### Witness
+
+```go
+type Witness any
+```
+
+The randomness used to hide the message in the commitment.
+
+### Commitment
+
+```go
+type Commitment[C any] base.Equatable[C]
+```
+
+The opaque commitment value produced by the scheme.
+
+## Interfaces
+
+### Committer
+
+```go
+type Committer[W Witness, M Message, C Commitment[C]] interface {
+    Commit(message M, prng io.Reader) (C, W, error)
+    CommitWithWitness(message M, W W) (C, error)
+}
+```
+
+Produces commitments from messages with optional caller-supplied witnesses.
+
+<ParamField path="Commit" type="function">
+  Samples fresh randomness and commits to a message, returning both the commitment and witness.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="message" type="M" required>
+      The message to commit to
+    </ResponseField>
+    <ResponseField name="prng" type="io.Reader" required>
+      Pseudo-random number generator for sampling witness randomness
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="commitment" type="C">
+      The generated commitment value
+    </ResponseField>
+    <ResponseField name="witness" type="W">
+      The witness (randomness) used in the commitment
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if commitment generation fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="CommitWithWitness" type="function">
+  Commits to a message using caller-supplied witness randomness.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="message" type="M" required>
+      The message to commit to
+    </ResponseField>
+    <ResponseField name="witness" type="W" required>
+      The randomness to use for the commitment
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="commitment" type="C">
+      The generated commitment value
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if commitment generation fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### Verifier
+
+```go
+type Verifier[W Witness, M Message, C Commitment[C]] interface {
+    Verify(commitment C, message M, witness W) error
+}
+```
+
+Checks commitments against messages and witnesses.
+
+<ParamField path="Verify" type="function">
+  Verifies that a commitment correctly commits to the given message with the provided witness.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="commitment" type="C" required>
+      The commitment to verify
+    </ResponseField>
+    <ResponseField name="message" type="M" required>
+      The claimed message
+    </ResponseField>
+    <ResponseField name="witness" type="W" required>
+      The witness (randomness) used in the commitment
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="error" type="error">
+      Error if verification fails, nil if successful
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### Scheme
+
+```go
+type Scheme[K Key, W Witness, M Message, C Commitment[C], 
+           COM Committer[W, M, C], VF Verifier[W, M, C]] interface {
+    Name() Name
+    Committer(...CommitterOption[COM, W, M, C]) (COM, error)
+    Verifier(...VerifierOption[VF, W, M, C]) (VF, error)
+    Key() K
+}
+```
+
+Exposes a commitment protocol with its committer, verifier, and key material.
+
+<ParamField path="Name" type="function">
+  Returns the identifier of the commitment scheme.
+</ParamField>
+
+<ParamField path="Committer" type="function">
+  Returns a committer configured with the scheme.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="options" type="...CommitterOption[COM, W, M, C]">
+      Variadic functional options for configuring the committer
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="committer" type="COM">
+      Configured committer instance
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if configuration fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="Verifier" type="function">
+  Returns a verifier compatible with commitments produced by the scheme.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="options" type="...VerifierOption[VF, W, M, C]">
+      Variadic functional options for configuring the verifier
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="verifier" type="VF">
+      Configured verifier instance
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if configuration fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="Key" type="function">
+  Exposes the scheme's key material or common reference string.
+</ParamField>
+
+## Advanced Types
+
+### ReRandomisableCommitment
+
+```go
+type ReRandomisableCommitment[C Commitment[C], W Witness, K Key] interface {
+    Commitment[C]
+    ReRandomiseWithWitness(K, W) (C, error)
+    ReRandomise(K, io.Reader) (C, W, error)
+}
+```
+
+Supports re-randomization of an existing commitment without knowing the original message.
+
+<ParamField path="ReRandomiseWithWitness" type="function">
+  Re-randomizes an existing commitment using caller-supplied witness shift.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="key" type="K" required>
+      Scheme key material
+    </ResponseField>
+    <ResponseField name="witnessShift" type="W" required>
+      The randomness shift to apply
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="ReRandomise" type="function">
+  Re-randomizes an existing commitment using fresh randomness shift.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="key" type="K" required>
+      Scheme key material
+    </ResponseField>
+    <ResponseField name="prng" type="io.Reader" required>
+      Source of fresh randomness
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="commitment" type="C">
+      Re-randomized commitment
+    </ResponseField>
+    <ResponseField name="witnessShift" type="W">
+      The randomness shift that was applied
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if re-randomization fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### HomomorphicScheme
+
+```go
+type HomomorphicScheme[K Key, W Witness, M Message, C Commitment[C], 
+                       CO Committer[W, M, C], VF Verifier[W, M, C]] 
+    Scheme[K, W, M, C, CO, VF]
+```
+
+A commitment scheme that supports homomorphic operations on commitments.
+
+### GroupHomomorphicScheme
+
+```go
+type GroupHomomorphicScheme[K Key, W Witness, M Message, C Commitment[C], 
+                            CO Committer[W, M, C], VF Verifier[W, M, C], 
+                            G algebra.AbelianGroup] interface {
+    HomomorphicScheme[K, W, M, C, CO, VF]
+    Group() G
+}
+```
+
+A homomorphic commitment scheme with an explicit abelian group structure.
+
+<ParamField path="Group" type="function">
+  Exposes the underlying group structure of the commitment scheme.
+</ParamField>
+
+## Related Packages
+
+- **github.com/bronlabs/bron-crypto/pkg/base** - Base types and interfaces
+- **github.com/bronlabs/bron-crypto/pkg/base/algebra** - Algebraic structures
+
+## Source
+
+Reference: `pkg/commitments/commitments.go`

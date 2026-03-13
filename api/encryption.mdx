@@ -1,0 +1,440 @@
+---
+title: 'Encryption'
+description: 'API reference for encryption schemes in Bron Crypto'
+---
+
+## Overview
+
+The encryption package provides public-key and homomorphic encryption schemes with support for key generation, encryption, decryption, and ciphertext re-randomization.
+
+## Core Types
+
+### Name
+
+```go
+type Name string
+```
+
+Identifies an encryption scheme implementation.
+
+### PrivateKey
+
+```go
+type PrivateKey[SK any] base.Equatable[SK]
+```
+
+Represents a private decryption key.
+
+### PublicKey
+
+```go
+type PublicKey[PK any] interface {
+    base.Clonable[PK]
+    base.Hashable[PK]
+}
+```
+
+Represents a public encryption key. Must be clonable and hashable.
+
+### Plaintext
+
+```go
+type Plaintext any
+```
+
+The unencrypted message.
+
+### Ciphertext
+
+```go
+type Ciphertext[C any] base.Equatable[C]
+```
+
+The encrypted message.
+
+### Nonce
+
+```go
+type Nonce any
+```
+
+Randomness or auxiliary data associated with encryption.
+
+## Key Generation
+
+### KeyGenerator
+
+```go
+type KeyGenerator[SK PrivateKey[SK], PK PublicKey[PK]] interface {
+    Generate(prng io.Reader) (SK, PK, error)
+}
+```
+
+Generates public/private key pairs.
+
+<ParamField path="Generate" type="function">
+  Generates a fresh key pair using the provided randomness source.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="prng" type="io.Reader" required>
+      Pseudo-random number generator for key generation
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="privateKey" type="SK">
+      The generated private key
+    </ResponseField>
+    <ResponseField name="publicKey" type="PK">
+      The corresponding public key
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if key generation fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### ExtendedKeyGenerator
+
+```go
+type ExtendedKeyGenerator[SK PrivateKey[SK], PK PublicKey[PK]] interface {
+    KeyGenerator[SK, PK]
+    GenerateWithSeed(ikm []byte) (SK, PK, error)
+}
+```
+
+Key generator with deterministic key derivation from seed material.
+
+<ParamField path="GenerateWithSeed" type="function">
+  Generates a key pair deterministically from input key material.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="ikm" type="[]byte" required>
+      Input key material (seed)
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="privateKey" type="SK">
+      The generated private key
+    </ResponseField>
+    <ResponseField name="publicKey" type="PK">
+      The corresponding public key
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if key generation fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+## Encryption
+
+### Encrypter
+
+```go
+type Encrypter[PK PublicKey[PK], M Plaintext, C Ciphertext[C], X any] interface {
+    Encrypt(plaintext M, receiver PK, prng io.Reader) (ciphertext C, nonceOrCapsuleEtc X, err error)
+}
+```
+
+Encrypts plaintexts to ciphertexts under a public key.
+
+<ParamField path="Encrypt" type="function">
+  Encrypts a plaintext for the specified receiver.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="plaintext" type="M" required>
+      The message to encrypt
+    </ResponseField>
+    <ResponseField name="receiver" type="PK" required>
+      The public key of the intended receiver
+    </ResponseField>
+    <ResponseField name="prng" type="io.Reader" required>
+      Source of randomness for encryption
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="ciphertext" type="C">
+      The encrypted message
+    </ResponseField>
+    <ResponseField name="nonceOrCapsuleEtc" type="X">
+      Auxiliary data (nonce, capsule, etc.)
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if encryption fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### LinearlyRandomisedEncrypter
+
+```go
+type LinearlyRandomisedEncrypter[PK PublicKey[PK], M Plaintext, 
+                                 C ReRandomisableCiphertext[C, N, PK], 
+                                 N Nonce] interface {
+    Encrypter[PK, M, C, N]
+    EncryptWithNonce(plaintext M, receiver PK, nonce N) (ciphertext C, err error)
+}
+```
+
+Encrypter that allows explicit control over encryption randomness.
+
+<ParamField path="EncryptWithNonce" type="function">
+  Encrypts a plaintext using caller-supplied nonce.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="plaintext" type="M" required>
+      The message to encrypt
+    </ResponseField>
+    <ResponseField name="receiver" type="PK" required>
+      The public key of the intended receiver
+    </ResponseField>
+    <ResponseField name="nonce" type="N" required>
+      The randomness to use for encryption
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="ciphertext" type="C">
+      The encrypted message
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if encryption fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### SelfEncrypter
+
+```go
+type SelfEncrypter[SK PrivateKey[SK], M Plaintext, C Ciphertext[C], X any] interface {
+    PrivateKey() SK
+    SelfEncrypt(plaintext M, prng io.Reader) (ciphertext C, nonceOrCapsuleEtc X, err error)
+}
+```
+
+Encrypts messages to oneself using the associated private key.
+
+<ParamField path="PrivateKey" type="function">
+  Returns the private key associated with this self-encrypter.
+</ParamField>
+
+<ParamField path="SelfEncrypt" type="function">
+  Encrypts a plaintext for oneself.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="plaintext" type="M" required>
+      The message to encrypt
+    </ResponseField>
+    <ResponseField name="prng" type="io.Reader" required>
+      Source of randomness for encryption
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+## Decryption
+
+### Decrypter
+
+```go
+type Decrypter[M Plaintext, C Ciphertext[C]] interface {
+    Decrypt(ciphertext C) (plaintext M, err error)
+}
+```
+
+Decrypts ciphertexts to plaintexts using a private key.
+
+<ParamField path="Decrypt" type="function">
+  Decrypts a ciphertext to recover the original plaintext.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="ciphertext" type="C" required>
+      The encrypted message
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="plaintext" type="M">
+      The decrypted message
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if decryption fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+## Scheme Interface
+
+### Scheme
+
+```go
+type Scheme[SK PrivateKey[SK], PK PublicKey[PK], M Plaintext, C Ciphertext[C], N Nonce,
+            KG KeyGenerator[SK, PK], ENC Encrypter[PK, M, C, N], DEC Decrypter[M, C]] interface {
+    Name() Name
+    Keygen(...KeyGeneratorOption[KG, SK, PK]) (KG, error)
+    Encrypter(...EncrypterOption[ENC, PK, M, C, N]) (ENC, error)
+    Decrypter(SK, ...DecrypterOption[DEC, M, C]) (DEC, error)
+}
+```
+
+Complete encryption scheme with key generation, encryption, and decryption.
+
+<ParamField path="Name" type="function">
+  Returns the identifier of the encryption scheme.
+</ParamField>
+
+<ParamField path="Keygen" type="function">
+  Returns a configured key generator.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="options" type="...KeyGeneratorOption[KG, SK, PK]">
+      Variadic functional options
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="Encrypter" type="function">
+  Returns a configured encrypter.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="options" type="...EncrypterOption[ENC, PK, M, C, N]">
+      Variadic functional options
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="Decrypter" type="function">
+  Returns a configured decrypter for the given private key.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="privateKey" type="SK" required>
+      The private key for decryption
+    </ResponseField>
+    <ResponseField name="options" type="...DecrypterOption[DEC, M, C]">
+      Variadic functional options
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+## Homomorphic Encryption
+
+### ReRandomisableCiphertext
+
+```go
+type ReRandomisableCiphertext[C Ciphertext[C], N Nonce, PK PublicKey[PK]] interface {
+    Ciphertext[C]
+    ReRandomise(PK, io.Reader) (C, N, error)
+    ReRandomiseWithNonce(PK, N) (C, error)
+}
+```
+
+Ciphertext that can be re-randomized to produce a fresh encryption of the same plaintext.
+
+<ParamField path="ReRandomise" type="function">
+  Re-randomizes the ciphertext using fresh randomness.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="publicKey" type="PK" required>
+      The public key
+    </ResponseField>
+    <ResponseField name="prng" type="io.Reader" required>
+      Source of fresh randomness
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="ciphertext" type="C">
+      Re-randomized ciphertext
+    </ResponseField>
+    <ResponseField name="nonce" type="N">
+      The nonce shift that was applied
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if re-randomization fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="ReRandomiseWithNonce" type="function">
+  Re-randomizes the ciphertext using caller-supplied nonce.
+</ParamField>
+
+### HomomorphicCiphertext
+
+```go
+type HomomorphicCiphertext[C Ciphertext[C], CV algebra.MonoidElement[CV], 
+                           S algebra.NatLike[S]] interface {
+    Ciphertext[C]
+    algebra.HomomorphicLike[C, CV]
+    algebra.Actable[C, S]
+}
+```
+
+Ciphertext that supports homomorphic operations.
+
+### ShiftTypeCiphertext
+
+```go
+type ShiftTypeCiphertext[C Ciphertext[C], CV algebra.GroupElement[CV],
+                         M Plaintext, PK PublicKey[PK], N Nonce, 
+                         S algebra.NatLike[S]] interface {
+    HomomorphicCiphertext[C, CV, S]
+    ReRandomisableCiphertext[C, N, PK]
+    Shift(PK, M) (C, error)
+}
+```
+
+Homomorphic ciphertext with plaintext shift capability.
+
+<ParamField path="Shift" type="function">
+  Adds a plaintext value to the encrypted message without decryption.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="publicKey" type="PK" required>
+      The public key
+    </ResponseField>
+    <ResponseField name="plaintext" type="M" required>
+      The plaintext value to add
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### HomomorphicScheme
+
+```go
+type HomomorphicScheme[SK PrivateKey[SK], PK PublicKey[PK],
+                       M HomomorphicPlaintext[M, MV], MV algebra.SemiGroupElement[MV],
+                       C HomomorphicCiphertext[C, CV, S], CV algebra.MonoidElement[CV],
+                       N Nonce, NV algebra.SemiGroupElement[NV],
+                       KG KeyGenerator[SK, PK], ENC Encrypter[PK, M, C, N], 
+                       DEC Decrypter[M, C], S algebra.NatLike[S]] 
+    Scheme[SK, PK, M, C, N, KG, ENC, DEC]
+```
+
+Encryption scheme with homomorphic properties.
+
+### GroupHomomorphicScheme
+
+```go
+type GroupHomomorphicScheme[SK PrivateKey[SK], PK PublicKey[PK],
+                            M HomomorphicPlaintext[M, MV], MV algebra.GroupElement[MV],
+                            C ShiftTypeCiphertext[C, CV, M, PK, N, S], 
+                            CV algebra.GroupElement[CV],
+                            N Nonce, NV algebra.GroupElement[NV],
+                            KG KeyGenerator[SK, PK], 
+                            ENC LinearlyRandomisedEncrypter[PK, M, C, N], 
+                            DEC Decrypter[M, C], S algebra.NatLike[S]] 
+    HomomorphicScheme[SK, PK, M, MV, C, CV, N, NV, KG, ENC, DEC, S]
+```
+
+Homomorphic encryption scheme with group structure.
+
+## Related Packages
+
+- **github.com/bronlabs/bron-crypto/pkg/base** - Base types and interfaces
+- **github.com/bronlabs/bron-crypto/pkg/base/algebra** - Algebraic structures
+
+## Source
+
+Reference: `pkg/encryption/encryption.go`

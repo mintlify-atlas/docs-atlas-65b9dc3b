@@ -1,0 +1,452 @@
+---
+title: "Oblivious Transfer"
+description: "API reference for 1-out-of-2 Oblivious Transfer protocols"
+---
+
+## Overview
+
+The `ot` package provides a common interface for 1-out-of-2 Oblivious Transfer (OT) protocols. In OT, a sender has two messages and a receiver learns exactly one message based on their choice bit, without the sender learning which message was chosen.
+
+<Note>
+  Oblivious Transfer is a fundamental building block for secure multi-party computation, private set intersection, and other privacy-preserving protocols.
+</Note>
+
+## Core Types
+
+### Suite
+
+Captures batch and block sizes for an OT instantiation.
+
+```go
+type Suite interface {
+    Xi() int  // Batch size (number of parallel OTs)
+    L() int   // Message block length
+}
+```
+
+<ResponseField name="Xi" type="int">
+  Returns the batch size (number of parallel OTs)
+</ResponseField>
+
+<ResponseField name="L" type="int">
+  Returns the message block length
+</ResponseField>
+
+### DefaultSuite
+
+Implements Suite with fixed parameters.
+
+```go
+type DefaultSuite struct {
+    xi int
+    l  int
+}
+```
+
+<Expandable title="Constructor">
+
+#### NewDefaultSuite
+
+```go
+func NewDefaultSuite(xi, l int) (*DefaultSuite, error)
+```
+
+Constructs a suite with the given batch size xi and message block length l.
+
+<ParamField path="xi" type="int" required>
+  Batch size (number of parallel OTs). Must be positive.
+</ParamField>
+
+<ParamField path="l" type="int" required>
+  Message block length. Must be positive.
+</ParamField>
+
+<ResponseField name="suite" type="*DefaultSuite">
+  The newly created suite
+</ResponseField>
+
+<ResponseField name="error" type="error">
+  Error if xi or l are not positive
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="Methods">
+
+#### Xi
+
+```go
+func (s *DefaultSuite) Xi() int
+```
+
+Returns the batch size (number of parallel OTs).
+
+#### L
+
+```go
+func (s *DefaultSuite) L() int
+```
+
+Returns the message block length.
+
+</Expandable>
+
+## Output Types
+
+### SenderOutput
+
+Holds the sender's pair of messages for each OT and block index.
+
+```go
+type SenderOutput[D any] struct {
+    Messages [][2][]D `cbor:"messages"`
+}
+```
+
+<ParamField path="Messages" type="[][2][]D">
+  Array of message pairs, where Messages[i][0] and Messages[i][1] are the two messages for the i-th OT instance. Each message is a slice of D elements (typically bytes or field elements).
+</ParamField>
+
+<Expandable title="Methods">
+
+#### InferredXi
+
+```go
+func (so *SenderOutput[D]) InferredXi() int
+```
+
+Infers xi from the message count, or returns 0 if inconsistent.
+
+<ResponseField name="xi" type="int">
+  The inferred batch size (number of OT instances)
+</ResponseField>
+
+#### InferredL
+
+```go
+func (so *SenderOutput[D]) InferredL() int
+```
+
+Infers l from the first entry and validates consistency across all entries.
+
+<ResponseField name="l" type="int">
+  The inferred message block length, or 0 if messages have inconsistent lengths
+</ResponseField>
+
+</Expandable>
+
+### ReceiverOutput
+
+Holds the receiver's choice bits and selected messages.
+
+```go
+type ReceiverOutput[D any] struct {
+    Choices  []byte `cbor:"choices"`
+    Messages [][]D  `cbor:"messages"`
+}
+```
+
+<ParamField path="Choices" type="[]byte">
+  Packed choice bits indicating which message was selected for each OT (0 or 1)
+</ParamField>
+
+<ParamField path="Messages" type="[][]D">
+  The selected messages, where Messages[i] is the message chosen by the i-th choice bit
+</ParamField>
+
+<Expandable title="Methods">
+
+#### InferredXi
+
+```go
+func (ro *ReceiverOutput[D]) InferredXi() int
+```
+
+Infers xi from choice bits and message count, returning 0 on mismatch.
+
+<ResponseField name="xi" type="int">
+  The inferred batch size, or 0 if choices and messages are inconsistent
+</ResponseField>
+
+#### InferredL
+
+```go
+func (ro *ReceiverOutput[D]) InferredL() int
+```
+
+Infers l from the first row and validates consistency across all entries.
+
+<ResponseField name="l" type="int">
+  The inferred message block length, or 0 if messages have inconsistent lengths
+</ResponseField>
+
+</Expandable>
+
+## Bit Operations
+
+### PackedBits
+
+A byte vector of little-endian packed bits.
+
+```go
+type PackedBits []byte
+```
+
+<Expandable title="Functions">
+
+#### Pack
+
+```go
+func Pack(unpackedBits []uint8) (PackedBits, error)
+```
+
+Compresses the bits in the input vector, truncating each input byte to its least significant bit.
+
+Example: `[0x01,0x01,0x01,0x01, 0x00,0x00,0x01,0x00]` → `[0x0F]`
+
+<ParamField path="unpackedBits" type="[]uint8" required>
+  Input vector where each byte represents a single bit (0 or 1)
+</ParamField>
+
+<ResponseField name="packedBits" type="PackedBits">
+  Compressed bit vector
+</ResponseField>
+
+<ResponseField name="error" type="error">
+  Error if input contains non-binary elements
+</ResponseField>
+
+#### Parse
+
+```go
+func Parse(v string) (PackedBits, error)
+```
+
+Converts a binary string into PackedBits.
+
+<ParamField path="v" type="string" required>
+  Binary string (e.g., "10110101")
+</ParamField>
+
+<ResponseField name="packedBits" type="PackedBits">
+  Packed bit representation
+</ResponseField>
+
+</Expandable>
+
+<Expandable title="Methods">
+
+#### Unpack
+
+```go
+func (pb PackedBits) Unpack() []uint8
+```
+
+Expands the bits of the input vector into separate bytes.
+
+Example: `[0xF0,0x12]` → `[0,0,0,0,1,1,1,1, 0,1,0,0,1,0,0,0]`
+
+#### Get
+
+```go
+func (pb PackedBits) Get(i uint) uint8
+```
+
+Gets the i-th bit of a packed bits vector (0 or 1).
+
+#### Set
+
+```go
+func (pb PackedBits) Set(i uint)
+```
+
+Sets the i-th bit to 1.
+
+#### Clear
+
+```go
+func (pb PackedBits) Clear(i uint)
+```
+
+Sets the i-th bit to 0.
+
+#### Swap
+
+```go
+func (pb PackedBits) Swap(i, j uint)
+```
+
+Swaps the i-th and j-th bits.
+
+#### Repeat
+
+```go
+func (pb PackedBits) Repeat(nRepetitions int) PackedBits
+```
+
+Repeats the bits in the input vector nRepetitions times.
+
+Example: `[0,1,0,1]` with nRepetitions=2 → `[0,0,1,1,0,0,1,1]`
+
+#### BitLen
+
+```go
+func (pb PackedBits) BitLen() int
+```
+
+Returns the number of bits represented by the packed slice.
+
+#### String
+
+```go
+func (pb PackedBits) String() string
+```
+
+Returns a string representation of the packed bits.
+
+</Expandable>
+
+### Matrix Transposition
+
+#### TransposePackedBits
+
+```go
+func TransposePackedBits(inputMatrix [][]byte) ([][]byte, error)
+```
+
+Transposes a 2D matrix of packed bits. If we were to unpack the bits, `inputMatrixBits[i][j] == outputMatrixBits[j][i]`.
+
+<ParamField path="inputMatrix" type="[][]byte" required>
+  2D matrix of packed bits. Must have a number of rows divisible by 8.
+</ParamField>
+
+<ResponseField name="transposed" type="[][]byte">
+  The transposed matrix of packed bits
+</ResponseField>
+
+<ResponseField name="error" type="error">
+  Error if the input matrix dimensions are invalid
+</ResponseField>
+
+<Note>
+  For optimal performance when input dimensions are multiples of 64, the function uses a fast 64x64 block transpose algorithm from "Warren, Henry: Hacker's Delight" (chapter 7.3).
+</Note>
+
+## Errors
+
+```go
+var (
+    ErrInvalidArgument = errs.New("invalid argument")
+    ErrFailed          = errs.New("failed")
+    ErrRound           = errs.New("invalid round")
+)
+```
+
+## OT Protocol Implementations
+
+### Base OT Protocols
+
+The package includes several base OT protocol implementations:
+
+#### EC-BBOT (Elliptic Curve Batched Base OT)
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/ot/base/ecbbot"
+```
+
+Elliptic curve based batched base OT protocol.
+
+<Card title="EC-BBOT" icon="ellipsis" href="/mpc/oblivious-transfer#ecbbot">
+  See the guide for usage examples
+</Card>
+
+#### VSOT (Verifiable Simple OT)
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/ot/base/vsot"
+```
+
+Simple verifiable OT protocol.
+
+<Card title="VSOT" icon="check" href="/mpc/oblivious-transfer#vsot">
+  See the guide for usage examples
+</Card>
+
+## Usage Example
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/ot"
+    "crypto/rand"
+)
+
+// Create a suite for 128 parallel OTs with 16-byte messages
+suite, err := ot.NewDefaultSuite(128, 16)
+if err != nil {
+    // handle error
+}
+
+// Sender prepares message pairs
+var senderOutput ot.SenderOutput[byte]
+senderOutput.Messages = make([][2][]byte, suite.Xi())
+for i := 0; i < suite.Xi(); i++ {
+    senderOutput.Messages[i][0] = make([]byte, suite.L())
+    senderOutput.Messages[i][1] = make([]byte, suite.L())
+    rand.Read(senderOutput.Messages[i][0])
+    rand.Read(senderOutput.Messages[i][1])
+}
+
+// Receiver prepares choice bits
+choiceBits := []uint8{0, 1, 0, 1, ...} // 128 bits
+choices, err := ot.Pack(choiceBits)
+if err != nil {
+    // handle error
+}
+
+// Execute OT protocol...
+// (protocol-specific steps)
+
+// Receiver gets selected messages
+var receiverOutput ot.ReceiverOutput[byte]
+receiverOutput.Choices = choices
+receiverOutput.Messages = // ... messages selected by choice bits
+```
+
+## Protocol Properties
+
+<AccordionGroup>
+  <Accordion title="Sender Privacy">
+    The receiver learns exactly one of the two messages and gains no information about the other message.
+  </Accordion>
+  
+  <Accordion title="Receiver Privacy">
+    The sender learns nothing about which message the receiver chose.
+  </Accordion>
+  
+  <Accordion title="Batching">
+    Multiple OT instances can be executed in parallel for efficiency (parameterized by xi).
+  </Accordion>
+  
+  <Accordion title="Block Structure">
+    Messages are structured as blocks (parameterized by l) for efficient processing.
+  </Accordion>
+</AccordionGroup>
+
+## Serialization
+
+Both `SenderOutput` and `ReceiverOutput` support CBOR serialization through struct tags:
+
+```go
+// Serialize
+data, err := cbor.Marshal(senderOutput)
+
+// Deserialize
+var output ot.SenderOutput[byte]
+err := cbor.Unmarshal(data, &output)
+```
+
+## Related Packages
+
+- [OT Guide](/mpc/oblivious-transfer) - High-level overview and examples
+
+- [Threshold ECDSA](/threshold-signatures/tecdsa) - Uses OT for signing protocols

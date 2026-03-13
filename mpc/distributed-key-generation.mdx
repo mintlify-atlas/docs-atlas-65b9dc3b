@@ -1,0 +1,461 @@
+---
+title: 'Distributed Key Generation'
+description: 'Generate threshold keys without a trusted dealer using the Gennaro DKG protocol'
+---
+
+## Overview
+
+Distributed Key Generation (DKG) allows multiple parties to jointly generate a shared secret key without any single party knowing the complete key. Each party obtains a share of the secret, and any threshold number of parties can later cooperate to use the key for signing or decryption.
+
+<Info>
+Bron Crypto implements the Gennaro et al. DKG protocol, which provides malicious security through Pedersen VSS with batch Schnorr proofs.
+</Info>
+
+## The Gennaro DKG Protocol
+
+The protocol combines Pedersen Verifiable Secret Sharing (VSS) with cryptographic proofs to ensure security against malicious participants.
+
+### Protocol Overview
+
+1. **Setup Phase**: Each party initializes as a participant with a unique ID
+2. **Dealing Phase**: Every party acts as a dealer, creating Pedersen VSS shares
+3. **Verification Phase**: Parties verify received shares using batch Schnorr proofs
+4. **Aggregation Phase**: Verified shares are summed to form the final key shares
+5. **Output**: Each party obtains a Feldman share of the joint public key
+
+### Security Properties
+
+- **No trusted dealer**: The secret is never known to any single party
+- **Threshold security**: Any `t` parties can reconstruct/use the key
+- **Malicious security**: Detects and aborts on cheating participants
+- **Public verifiability**: Joint public key is publicly verifiable
+
+## API Reference
+
+<Note>
+Location: `pkg/mpc/dkg/gennaro`
+</Note>
+
+### Creating a DKG Participant
+
+Each party in the DKG must create a participant instance:
+
+```go
+import (
+    "crypto/rand"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/dkg/gennaro"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/session"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/sharing/accessstructures/threshold"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compiler"
+)
+
+// Define session context
+myID := sharing.ID(1)
+allParties := []sharing.ID{1, 2, 3, 4, 5}
+sessionID := network.SID{...}
+ctx := session.NewContext(sessionID, myID, allParties...)
+
+// Define threshold (3-of-5)
+thresholdValue := 3
+ac, err := threshold.NewThreshold(thresholdValue, allParties...)
+
+// Choose non-interactive proof compiler
+niCompiler := compiler.NameFiatShamir // or compiler.NameROProver
+
+// Create participant
+participant, err := gennaro.NewParticipant[
+    GroupElement, Scalar,
+](ctx, group, ac, niCompiler, rand.Reader)
+```
+
+### Running the DKG Protocol
+
+The DKG runs as a multi-round protocol coordinated through a runner:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/dkg/gennaro"
+
+// Create runner to manage protocol rounds
+runner, err := gennaro.NewRunner(participant)
+
+// Execute rounds until completion
+for {
+    // Check current round
+    round := runner.CurrentRound()
+    
+    // Generate outbound messages for this round
+    outbound, err := runner.ExecuteRound()
+    if err != nil {
+        return err
+    }
+    
+    // Broadcast messages to other parties
+    for recipientID, msg := range outbound {
+        network.Send(recipientID, msg)
+    }
+    
+    // Receive messages from other parties
+    inbound := collectInboundMessages(round)
+    
+    // Process received messages
+    err = runner.ProcessMessages(inbound)
+    if err != nil {
+        return err // Verification failed or malicious party detected
+    }
+    
+    // Check if protocol is complete
+    if runner.IsComplete() {
+        break
+    }
+    
+    runner.AdvanceRound()
+}
+
+// Extract DKG output
+output, err := runner.Output()
+```
+
+### DKG Output
+
+The DKG produces both public and private material:
+
+```go
+// Private share (keep secret)
+share := output.Share() // *feldman.Share
+shareValue := share.Value() // Scalar value
+shareID := share.ID() // Party's shareholder ID
+
+// Public material (can be shared)
+publicOutput := output.PublicMaterial()
+
+// Joint public key
+publicKey := publicOutput.PublicKeyValue() // Group element
+
+// Partial public keys (one per party)
+partialKeys := publicOutput.PartialPublicKeyValues() // Map[ID, GroupElement]
+myPartialKey := partialKeys.Get(myID)
+
+// Verification vector for share verification
+verificationVector := publicOutput.VerificationVector()
+
+// Access structure
+ac := publicOutput.AccessStructure()
+```
+
+## Protocol Rounds
+
+The Gennaro DKG consists of three rounds:
+
+### Round 1: VSS Dealing
+
+Each party creates a Pedersen VSS of a random secret:
+
+```go
+// In participant.Round1()
+// - Sample random polynomial f(x) with f(0) = secret
+// - Sample random blinding polynomial r(x)
+// - Compute Pedersen commitments C_j = g^{a_j} · h^{b_j}
+// - Generate shares for all parties
+// - Create batch Schnorr proof of well-formedness
+```
+
+**Broadcast**: Feldman verification vector + batch Schnorr proof
+
+**P2P**: Pedersen shares to each recipient
+
+### Round 2: Verification
+
+Each party verifies received shares and proofs:
+
+```go
+// In participant.Round2()
+// For each dealer j:
+//   - Verify batch Schnorr proof
+//   - Verify received share against verification vector
+//   - If verification fails, broadcast complaint
+```
+
+**Broadcast**: Complaints (if any) or ACK
+
+### Round 3: Share Aggregation
+
+Parties aggregate verified shares to produce final output:
+
+```go
+// In participant.Round3()
+// - Sum all verified Pedersen shares: share = Σ share_j
+// - Aggregate Feldman verification vectors: V = Σ V_j
+// - Compute public key: PK = V[0] = g^{secret}
+// - Derive partial public keys from V
+```
+
+**Output**: Feldman share + public key material
+
+## Complete Example
+
+Here's a complete example simulating a 3-of-5 DKG:
+
+```go
+package main
+
+import (
+    "crypto/rand"
+    "fmt"
+    
+    "github.com/bronlabs/bron-crypto/pkg/base/algebra"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/dkg/gennaro"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/session"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/sharing"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/sharing/accessstructures/threshold"
+    "github.com/bronlabs/bron-crypto/pkg/network"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compiler"
+)
+
+func RunDKG() error {
+    // Setup
+    group := algebra.Secp256k1Group() // Example group
+    parties := []sharing.ID{1, 2, 3, 4, 5}
+    thresholdValue := 3
+    sessionID := network.NewRandomSID()
+    
+    // Create access structure
+    ac, err := threshold.NewThreshold(thresholdValue, parties...)
+    if err != nil {
+        return err
+    }
+    
+    // Create participants (one per party)
+    participants := make(map[sharing.ID]*gennaro.Runner[...])
+    for _, id := range parties {
+        ctx := session.NewContext(sessionID, id, parties...)
+        p, err := gennaro.NewParticipant(
+            ctx, group, ac,
+            compiler.NameFiatShamir,
+            rand.Reader,
+        )
+        if err != nil {
+            return err
+        }
+        
+        runner, err := gennaro.NewRunner(p)
+        if err != nil {
+            return err
+        }
+        participants[id] = runner
+    }
+    
+    // Simulate network for message passing
+    network := NewSimulatedNetwork()
+    
+    // Run protocol rounds
+    for round := 1; round <= 3; round++ {
+        // Each participant generates messages
+        for id, runner := range participants {
+            messages, err := runner.ExecuteRound()
+            if err != nil {
+                return fmt.Errorf("party %d round %d failed: %w", id, round, err)
+            }
+            
+            // Deliver messages
+            network.Deliver(id, messages)
+        }
+        
+        // Each participant processes received messages
+        for id, runner := range participants {
+            inbound := network.Collect(id)
+            err := runner.ProcessMessages(inbound)
+            if err != nil {
+                return fmt.Errorf("party %d verification failed: %w", id, err)
+            }
+        }
+        
+        // Advance to next round
+        for _, runner := range participants {
+            runner.AdvanceRound()
+        }
+    }
+    
+    // Extract outputs
+    outputs := make(map[sharing.ID]*gennaro.DKGOutput[...])
+    for id, runner := range participants {
+        output, err := runner.Output()
+        if err != nil {
+            return err
+        }
+        outputs[id] = output
+    }
+    
+    // Verify consistency
+    firstPK := outputs[1].PublicKeyValue()
+    for id, output := range outputs {
+        if !output.PublicKeyValue().Equal(firstPK) {
+            return fmt.Errorf("party %d has inconsistent public key", id)
+        }
+    }
+    
+    fmt.Printf("DKG successful! Public key: %v\n", firstPK)
+    return nil
+}
+```
+
+## Integration Patterns
+
+### Using DKG Output for Threshold Signatures
+
+The DKG output can be directly used with threshold signature schemes:
+
+```go
+// After DKG completes
+dkgOutput, err := runner.Output()
+
+// Use the Feldman share in threshold signing
+share := dkgOutput.Share()
+publicKey := dkgOutput.PublicKeyValue()
+verificationVector := dkgOutput.VerificationVector()
+
+// Initialize threshold signer
+signer, err := tsig.NewSigner(
+    share,
+    publicKey,
+    verificationVector,
+    ...
+)
+```
+
+### Resharing After DKG
+
+Refresh shares periodically for proactive security:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/refresh"
+
+// After DKG
+initialShare := dkgOutput.Share()
+initialVector := dkgOutput.VerificationVector()
+
+// Later: run refresh protocol
+refreshParticipant, err := refresh.NewParticipant(
+    ctx,
+    group,
+    initialShare,
+    initialVector,
+    ac,
+)
+
+// Run refresh rounds...
+refreshedShare := refreshOutput.Share()
+refreshedVector := refreshOutput.VerificationVector()
+// Now use refreshedShare instead of initialShare
+```
+
+## Error Handling
+
+<Warning>
+The DKG protocol will abort if malicious behavior is detected. Always handle errors appropriately.
+</Warning>
+
+### Common Error Scenarios
+
+```go
+err := runner.ProcessMessages(inbound)
+if err != nil {
+    switch {
+    case errors.Is(err, gennaro.ErrInvalidProof):
+        // A party provided an invalid Schnorr proof
+        // Identify the cheater and exclude them
+        
+    case errors.Is(err, gennaro.ErrShareVerificationFailed):
+        // A share didn't verify against the commitment
+        // The dealer is malicious
+        
+    case errors.Is(err, gennaro.ErrInvalidMessage):
+        // Message format or content is invalid
+        // Network issue or malicious party
+        
+    default:
+        // Other error
+        return err
+    }
+}
+```
+
+### Identifying Malicious Parties
+
+The protocol reveals which party caused verification to fail:
+
+```go
+// In Round 2: verification failures identify malicious dealers
+for dealerID, dealerMessages := range inbound {
+    err := verifyDealer(dealerID, dealerMessages)
+    if err != nil {
+        log.Printf("Dealer %d is malicious: %v", dealerID, err)
+        // Broadcast complaint or exclude from final aggregation
+    }
+}
+```
+
+## Performance Considerations
+
+### Computational Costs
+
+| Phase | Cost per Party | Description |
+|-------|---------------|-------------|
+| **VSS Dealing** | O(n·t) | Generate shares and commitments |
+| **Proof Generation** | O(n) | Batch Schnorr proof |
+| **Proof Verification** | O(n²) | Verify proofs from all parties |
+| **Share Verification** | O(n·t) | Verify shares against commitments |
+| **Aggregation** | O(n) | Sum shares and vectors |
+
+Where `n` = number of parties, `t` = threshold
+
+### Optimization Tips
+
+- **Batch verifications**: Verify all Schnorr proofs together when possible
+- **Parallel processing**: Verify shares from different dealers in parallel
+- **Precomputation**: Cache generator powers for verification vector evaluations
+- **Network optimization**: Use P2P channels for shares, broadcast for commitments
+
+## Best Practices
+
+<Check>
+**Recommended Practices**
+
+1. Always use a fresh, unique session ID for each DKG execution
+2. Verify the participant count matches the access structure
+3. Use secure channels (TLS) for P2P share delivery
+4. Store shares securely (encrypted, hardware security module)
+5. Implement timeout and retry logic for network operations
+6. Log all verification failures for security auditing
+</Check>
+
+### Session Management
+
+```go
+// Generate unique session ID
+sessionID := network.NewRandomSID()
+
+// Include protocol parameters in transcript
+ctx.Transcript().AppendDomainSeparator(
+    fmt.Sprintf("DKG-%s-%s", sessionID, group.Name()),
+)
+```
+
+### Secure Storage
+
+```go
+// After DKG completes
+share := output.Share()
+
+// Serialize and encrypt
+serializedShare := share.MarshalBinary()
+encryptedShare := encrypt(serializedShare, storageKey)
+
+// Store securely
+storeInHSM(encryptedShare)
+```
+
+## See Also
+
+- [Secret Sharing Schemes](/mpc/secret-sharing) - Understanding Pedersen and Feldman VSS
+- [Refresh & Recovery](/mpc/refresh-recovery) - Maintaining share security over time
+- [Threshold Signatures](/threshold-signatures/tecdsa) - Using DKG output for signing

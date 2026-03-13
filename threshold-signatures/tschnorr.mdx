@@ -1,0 +1,426 @@
+---
+title: 'Threshold Schnorr (Lindell22)'
+description: 'Three-round threshold Schnorr signature protocol'
+icon: 'signature'
+---
+
+## Overview
+
+The Lindell22 protocol implements threshold Schnorr signatures in three communication rounds. It supports MPC-friendly Schnorr variants including Ed25519 and secp256k1 (with BIP340 compatibility).
+
+**Reference**: [Simple Three-Round Multiparty Schnorr Signing](https://eprint.iacr.org/2022/374) (Lindell, 2022)
+
+<Info>
+  This implementation uses hash-based commitments (requiring the Random Oracle Model) instead of UC-secure commitments to reduce round complexity.
+</Info>
+
+## Key Features
+
+- **3 communication rounds** (minimal for threshold Schnorr)
+- **Stateless protocol** design
+- **MPC-friendly variants** with parity correction
+- **Identifiable abort** for malicious party detection
+- **Fiat-Shamir** for non-interactive dlog proofs
+
+## Package Structure
+
+```
+pkg/mpc/tsig/tschnorr/lindell22/
+├── lindell22.go          // Core types and commitment scheme
+├── keygen/
+│   └── keygen.go         // DKG integration
+└── signing/
+    ├── participant.go     // Cosigner implementation
+    ├── aggregator.go      // Signature aggregation
+    ├── rounds.go          // Round execution
+    └── messages.go        // Protocol messages
+```
+
+## Core Types
+
+### Shard
+
+```go
+type Shard[GE algebra.PrimeGroupElement[GE, S], S algebra.PrimeFieldElement[S]] struct {
+    share            *feldman.Share[S]
+    publicKey        *schnorrlike.PublicKey[GE, S]
+    accessStructure  *threshold.Threshold
+}
+```
+
+<ParamField path="share" type="*feldman.Share[S]" required>
+  Party's secret share of the private key (Feldman VSS)
+</ParamField>
+<ParamField path="publicKey" type="*schnorrlike.PublicKey[GE, S]" required>
+  Threshold public key for signature verification
+</ParamField>
+<ParamField path="accessStructure" type="*threshold.Threshold" required>
+  Defines which quorums are authorized to sign
+</ParamField>
+
+### Partial Signature
+
+```go
+type PartialSignature[GE, S] struct {
+    Sig schnorrlike.Signature[GE, S]  // (e, R, s)
+}
+```
+
+Contains a party's contribution to the threshold signature:
+- `e`: Challenge (same for all parties)
+- `R`: Nonce commitment point
+- `s`: Response scalar
+
+## Key Generation
+
+### Using DKG (Recommended)
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/mpc/dkg/gennaro"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tschnorr/lindell22/keygen"
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/ed25519"
+)
+
+// Run Gennaro DKG protocol (returns DKGOutput for each party)
+dkgOutput := runGennaroDKG(threshold, n, parties, prng)
+
+// Convert to threshold Schnorr shard
+shard, err := keygen.NewShard(dkgOutput)
+if err != nil {
+    return err
+}
+```
+
+### Creating Shards Manually
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tschnorr"
+
+shard, err := tschnorr.NewShard(
+    share,              // *feldman.Share[S]
+    verificationVector, // feldman.VerificationVector[GE, S]
+    accessStructure,    // *threshold.Threshold
+)
+```
+
+## Signing Protocol
+
+### Step 1: Create Cosigner
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tschnorr/lindell22/signing"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compiler"
+    "github.com/bronlabs/bron-crypto/pkg/signatures/schnorrlike/ed25519"
+)
+
+ctx := session.NewContext(sessionID, holderID, quorum, transcript)
+variant := ed25519.NewVariant()
+
+cosigner, err := signing.NewCosigner(
+    ctx,
+    shard,
+    compiler.FiatShamir,  // Non-interactive compiler
+    variant,
+    prng,
+)
+if err != nil {
+    return err
+}
+```
+
+<ParamField path="ctx" type="*session.Context" required>
+  Session context with unique ID and quorum information
+</ParamField>
+<ParamField path="shard" type="*lindell22.Shard[GE, S]" required>
+  Party's threshold Schnorr shard
+</ParamField>
+<ParamField path="niCompilerName" type="compiler.Name" required>
+  Non-interactive compiler: `FiatShamir`, `Fischlin`, or `RandFischlin`
+</ParamField>
+<ParamField path="variant" type="MPCFriendlyVariant[GE, S, M]" required>
+  Schnorr variant (Ed25519, BIP340, etc.)
+</ParamField>
+<ParamField path="prng" type="io.Reader" required>
+  Cryptographically secure random number generator
+</ParamField>
+
+### Step 2: Execute Rounds
+
+The protocol executes in three rounds:
+
+<Steps>
+  <Step title="Round 1: Nonce Commitment">
+    Each party generates a random nonce and commits to the nonce commitment point.
+    
+    ```go
+    // Generate and send commitments
+    round1Msgs, err := cosigner.Round1()
+    if err != nil {
+        return err
+    }
+    // Broadcast to all parties
+    ```
+  </Step>
+  
+  <Step title="Round 2: Nonce Opening">
+    Parties open their commitments and exchange dlog proofs.
+    
+    ```go
+    // Receive round 1 messages from all parties
+    round1Received := collectRound1Messages()
+    
+    // Process and generate round 2
+    round2Msgs, err := cosigner.Round2(round1Received)
+    if err != nil {
+        return err  // Invalid commitment or proof
+    }
+    // Broadcast to all parties
+    ```
+  </Step>
+  
+  <Step title="Round 3: Partial Signature">
+    Compute the challenge and generate partial signatures.
+    
+    ```go
+    // Receive round 2 messages
+    round2Received := collectRound2Messages()
+    
+    // Process messages to compute aggregated R
+    err := cosigner.Round3(round2Received)
+    if err != nil {
+        return err
+    }
+    
+    // Compute partial signature
+    aggregatedR, challenge := cosigner.GetNonceAndChallenge()
+    partialSig, err := cosigner.ComputePartialSignature(aggregatedR, challenge)
+    if err != nil {
+        return err
+    }
+    // Broadcast partial signature
+    ```
+  </Step>
+</Steps>
+
+### Step 3: Aggregate Signatures
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tschnorr/lindell22/signing"
+
+// Create aggregator
+scheme, _ := ed25519.NewScheme(ed25519.NewSuite(), prng)
+aggregator, err := signing.NewAggregator(
+    publicMaterial,  // From shard.PublicKeyMaterial()
+    scheme,
+)
+if err != nil {
+    return err
+}
+
+// Collect partial signatures from all parties
+partialSigs := collectPartialSignatures()  // network.RoundMessages
+
+// Aggregate into final signature
+signature, err := aggregator.Aggregate(partialSigs, message)
+if err != nil {
+    // Check for identifiable abort
+    if errors.HasTag(err, base.IdentifiableAbortPartyIDTag) {
+        maliciousID := errors.GetTag(err, base.IdentifiableAbortPartyIDTag)
+        // Handle malicious party
+    }
+    return err
+}
+
+// Verify signature
+verifier, _ := scheme.Verifier()
+err = verifier.Verify(signature, publicMaterial.PublicKey(), message)
+```
+
+## MPC-Friendly Variants
+
+Threshold Schnorr supports multiple signature variants:
+
+<Tabs>
+  <Tab title="Ed25519">
+    ```go
+    import "github.com/bronlabs/bron-crypto/pkg/signatures/schnorrlike/ed25519"
+    
+    variant := ed25519.NewVariant()
+    scheme, err := ed25519.NewScheme(
+        ed25519.NewSuite(),
+        prng,
+    )
+    ```
+    
+    **Curve**: Edwards25519  
+    **Signature**: 64 bytes  
+    **Use case**: EdDSA-compatible signatures
+  </Tab>
+  
+  <Tab title="BIP340 (secp256k1)">
+    ```go
+    import "github.com/bronlabs/bron-crypto/pkg/signatures/schnorrlike/bip340"
+    
+    variant := bip340.NewVariant()
+    scheme, err := bip340.NewScheme(
+        bip340.NewSuite(),
+        prng,
+    )
+    ```
+    
+    **Curve**: secp256k1  
+    **Signature**: 64 bytes  
+    **Use case**: Bitcoin Taproot signatures
+  </Tab>
+</Tabs>
+
+### Parity Correction
+
+MPC-friendly variants implement parity correction for:
+
+1. **Secret share parity**: Ensures additive shares work with x-only public keys
+2. **Nonce parity**: Adjusts nonces for protocols requiring specific R point properties
+
+```go
+type MPCFriendlyVariant[GE, S, M] interface {
+    schnorrlike.Variant[GE, S, M]
+    CorrectAdditiveSecretShareParity(publicKey, share) (*additive.Share[S], error)
+    CorrectPartialNonceParity(aggregatedR, nonce) (GE, S, error)
+}
+```
+
+## Commitment Scheme
+
+Lindell22 uses hash-based commitments for nonce commitments:
+
+```go
+// Create commitment scheme
+commitmentScheme := lindell22.NewCommitmentScheme()
+
+// Create commitment key
+quorumBytes := lindell22.QuorumBytes(quorum)
+key, err := lindell22.NewCommitmentKey(sessionID, partyID, quorumBytes)
+
+// Commit to a value
+value := someGroupElement.Bytes()
+commitment, opening, err := commitmentScheme.Commit(key, value, prng)
+
+// Verify commitment
+err = commitmentScheme.Verify(key, value, commitment, opening)
+```
+
+## Complete Example
+
+```go
+package main
+
+import (
+    "crypto/rand"
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/ed25519"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/session"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tschnorr/lindell22/signing"
+    ed25519sig "github.com/bronlabs/bron-crypto/pkg/signatures/schnorrlike/ed25519"
+    "github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compiler"
+)
+
+func signMessage(shard *lindell22.Shard, message []byte) error {
+    // Setup
+    sessionID := generateSessionID()
+    quorum := getSigningQuorum()  // All cosigners
+    ctx := session.NewContext(sessionID, shard.Share().ID(), quorum, transcript)
+    variant := ed25519sig.NewVariant()
+    
+    // Create cosigner
+    cosigner, err := signing.NewCosigner(
+        ctx, shard, compiler.FiatShamir, variant, rand.Reader,
+    )
+    if err != nil {
+        return err
+    }
+    
+    // Round 1: Nonce commitment
+    round1Msgs, err := cosigner.Round1()
+    if err != nil {
+        return err
+    }
+    broadcastMessages(round1Msgs)
+    
+    // Round 2: Nonce opening
+    round1Received := collectMessages(1)
+    round2Msgs, err := cosigner.Round2(round1Received)
+    if err != nil {
+        return err
+    }
+    broadcastMessages(round2Msgs)
+    
+    // Round 3: Partial signatures
+    round2Received := collectMessages(2)
+    err = cosigner.Round3(round2Received)
+    if err != nil {
+        return err
+    }
+    
+    aggregatedR, challenge := cosigner.GetNonceAndChallenge()
+    partialSig, err := cosigner.ComputePartialSignature(aggregatedR, challenge)
+    if err != nil {
+        return err
+    }
+    broadcastMessages(partialSig)
+    
+    // Aggregation (done by one party or all parties)
+    partialSigs := collectPartialSignatures()
+    scheme, _ := ed25519sig.NewScheme(ed25519sig.NewSuite(), rand.Reader)
+    aggregator, _ := signing.NewAggregator(shard.PublicKeyMaterial(), scheme)
+    
+    signature, err := aggregator.Aggregate(partialSigs, variant.HashMessage(message))
+    if err != nil {
+        return err
+    }
+    
+    // Verify
+    verifier, _ := scheme.Verifier()
+    return verifier.Verify(signature, shard.PublicKey(), variant.HashMessage(message))
+}
+```
+
+## Security Properties
+
+<Note>
+  **Security Model**: Proven secure in the ROM (Random Oracle Model) with hash-based commitments. Standard model security requires UC-secure commitments with additional rounds.
+</Note>
+
+### Identifiable Abort
+
+When aggregation fails, the aggregator identifies malicious parties:
+
+```go
+signature, err := aggregator.Aggregate(partialSigs, message)
+if err != nil {
+    // Check for identifiable abort tag
+    if errors.HasTag(err, base.IdentifiableAbortPartyIDTag) {
+        maliciousPartyID := errors.GetTag(err, base.IdentifiableAbortPartyIDTag)
+        log.Printf("Party %d produced invalid signature", maliciousPartyID)
+    }
+}
+```
+
+### Transcript Hashing
+
+All protocol messages are hashed into the session transcript for:
+- Fiat-Shamir challenges
+- Domain separation
+- Replay protection
+
+## API Reference
+
+<Card title="pkg/mpc/tsig/tschnorr/lindell22" icon="code" href="https://pkg.go.dev/github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tschnorr/lindell22">
+  View complete API documentation on pkg.go.dev
+</Card>
+
+## Related Resources
+
+- [Threshold Signatures Overview](/threshold-signatures/overview)
+- [Distributed Key Generation](/mpc/distributed-key-generation)
+- [Signatures API](/api/signatures)

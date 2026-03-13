@@ -1,0 +1,515 @@
+---
+title: "Digital Signatures"
+description: "Digital signature schemes including Schnorr, ECDSA, and BLS signatures"
+---
+
+## Overview
+
+Bron Crypto provides production-ready implementations of widely-used digital signature schemes:
+
+- **Schnorr**: Simple, provably secure signatures with excellent multi-party properties
+- **ECDSA**: Standard elliptic curve signatures (Bitcoin, Ethereum, TLS)
+- **BLS**: Pairing-based signatures with efficient aggregation
+
+## Signature Interface
+
+All signature schemes implement a common interface:
+
+```go pkg/signatures/signatures.go
+type Scheme[SK PrivateKey[SK], PK PublicKey[PK], M Message, S Signature[S],
+    KG KeyGenerator[SK, PK], SG Signer[M, S], VF Verifier[PK, M, S]] interface {
+    Name() Name
+    Keygen(...KeyGeneratorOption[KG, SK, PK]) (KG, error)
+    Signer(SK, ...SignerOption[SG, M, S]) (SG, error)
+    Verifier(...VerifierOption[VF, PK, M, S]) (VF, error)
+}
+```
+
+## Schnorr Signatures
+
+Schnorr signatures are simple, efficient, and provably secure under the discrete logarithm assumption. They have excellent properties for threshold and multi-party protocols.
+
+### Scheme Properties
+
+<CardGroup cols={2}>
+  <Card title="Provably Secure" icon="shield-check">
+    Security proof in random oracle model
+  </Card>
+  <Card title="Non-Malleable" icon="lock">
+    Signatures cannot be modified without detection
+  </Card>
+  <Card title="Linear" icon="wave-square">
+    Signatures can be aggregated linearly
+  </Card>
+  <Card title="Compact" icon="compress">
+    Small signature size (64 bytes for secp256k1)
+  </Card>
+</CardGroup>
+
+### Creating a Schnorr Scheme
+
+```go
+import (
+    "crypto/rand"
+    "crypto/sha256"
+    "github.com/bronlabs/bron-crypto/pkg/signatures/schnorrlike/schnorr"
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/secp256k1"
+)
+
+// Create Schnorr scheme on secp256k1
+curve := secp256k1.Secp256k1()
+group := curve.SubGroup()
+
+scheme, err := schnorr.NewScheme(
+    group,
+    sha256.New,        // Hash function for challenges
+    false,             // responseOperatorIsNegative (standard: false)
+    false,             // challengeElementsAreLittleEndian
+    nil,               // shouldNegateNonce (nil for standard)
+    rand.Reader,       // PRNG for nonce generation
+)
+if err != nil {
+    return err
+}
+```
+
+### Key Generation
+
+```go
+// Create key generator
+keygen, err := scheme.Keygen()
+if err != nil {
+    return err
+}
+
+// Generate keypair
+privateKey, publicKey, err := keygen.Generate(rand.Reader)
+if err != nil {
+    return err
+}
+```
+
+### Signing Messages
+
+```go
+// Create signer with private key
+signer, err := scheme.Signer(privateKey)
+if err != nil {
+    return err
+}
+
+// Sign a message
+message := []byte("Hello, World!")
+signature, err := signer.Sign(message)
+if err != nil {
+    return err
+}
+```
+
+### Verifying Signatures
+
+```go
+// Create verifier
+verifier, err := scheme.Verifier()
+if err != nil {
+    return err
+}
+
+// Verify signature
+err = verifier.Verify(signature, publicKey, message)
+if err != nil {
+    // Signature verification failed
+    return err
+}
+```
+
+### BIP-340 Schnorr (Bitcoin)
+
+For Bitcoin compatibility, use the BIP-340 variant:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/signatures/schnorrlike/bip340"
+
+// BIP-340 uses specific parameters:
+// - Even y-coordinate for R (nonce commitment)
+// - x-only public keys
+// - Tagged hash for challenges
+scheme, err := bip340.NewScheme(curve, rand.Reader)
+```
+
+## ECDSA Signatures
+
+ECDSA is the most widely deployed elliptic curve signature scheme, used in Bitcoin, Ethereum, TLS, and many other protocols.
+
+### Scheme Properties
+
+<CardGroup cols={2}>
+  <Card title="Standardized" icon="certificate">
+    FIPS 186-5, SEC 1, ANSI X9.62
+  </Card>
+  <Card title="Widely Supported" icon="globe">
+    Universal compatibility across systems
+  </Card>
+  <Card title="Public Key Recovery" icon="rotate-left">
+    Can recover public key from signature (Ethereum)
+  </Card>
+  <Card title="Deterministic Variant" icon="gears">
+    RFC 6979 deterministic nonce generation
+  </Card>
+</CardGroup>
+
+### Creating an ECDSA Scheme
+
+```go
+import (
+    "crypto/sha256"
+    "github.com/bronlabs/bron-crypto/pkg/signatures/ecdsa"
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/nist"
+)
+
+// Create ECDSA scheme on P-256
+curve := nist.P256()
+
+scheme, err := ecdsa.NewScheme(
+    curve,
+    sha256.New,        // Hash function for message digest
+    rand.Reader,       // PRNG for nonce generation
+)
+if err != nil {
+    return err
+}
+```
+
+### Supported Curves
+
+- **NIST P-256** (secp256r1): 128-bit security, widely supported
+- **NIST P-384** (secp384r1): 192-bit security
+- **NIST P-521** (secp521r1): 256-bit security
+- **secp256k1**: Bitcoin/Ethereum curve
+
+### Key Generation
+
+```go
+keygen, err := scheme.Keygen()
+if err != nil {
+    return err
+}
+
+privateKey, publicKey, err := keygen.Generate(rand.Reader)
+if err != nil {
+    return err
+}
+```
+
+### Signing and Verification
+
+```go
+// Create signer
+signer, err := scheme.Signer(privateKey)
+if err != nil {
+    return err
+}
+
+// Sign message
+message := []byte("transaction data")
+signature, err := signer.Sign(message)
+if err != nil {
+    return err
+}
+
+// Verify signature
+verifier, err := scheme.Verifier()
+if err != nil {
+    return err
+}
+
+err = verifier.Verify(signature, publicKey, message)
+if err != nil {
+    return err
+}
+```
+
+### Public Key Recovery
+
+ECDSA supports recovering the public key from signature (used in Ethereum):
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/signatures/ecdsa"
+
+// Compute recovery ID during signing
+recoveryID, err := ecdsa.ComputeRecoveryID(nonceCommitment)
+
+// Store recovery ID with signature (e.g., v in Ethereum)
+
+// Recover public key from signature
+suite := ecdsa.NewSuite(curve, sha256.New)
+recoveredPK, err := ecdsa.RecoverPublicKey(
+    suite,
+    signature,  // Must include recovery ID
+    message,
+)
+if err != nil {
+    return err
+}
+```
+
+## BLS Signatures
+
+BLS (Boneh-Lynn-Shacham) signatures use pairing-based cryptography to enable efficient signature aggregation. Multiple signatures can be combined into a single signature that verifies against multiple public keys.
+
+### Scheme Properties
+
+<CardGroup cols={2}>
+  <Card title="Signature Aggregation" icon="layer-group">
+    Combine multiple signatures into one
+  </Card>
+  <Card title="Batch Verification" icon="gauge-high">
+    Verify multiple signatures efficiently
+  </Card>
+  <Card title="Threshold-Friendly" icon="users">
+    Natural threshold signature support
+  </Card>
+  <Card title="Short Signatures" icon="compress">
+    48 bytes (short key) or 96 bytes (long key)
+  </Card>
+</CardGroup>
+
+### Creating a BLS Scheme
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/signatures/bls"
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/pairable/bls12381"
+)
+
+// Get BLS12-381 curve family
+family := bls12381.BLS12381()
+
+// Short key variant (48-byte public keys, 96-byte signatures)
+scheme, err := bls.NewShortKeyScheme(
+    family,
+    bls.MessageAugmentation, // Rogue key prevention
+)
+if err != nil {
+    return err
+}
+
+// Or long key variant (96-byte public keys, 48-byte signatures)
+scheme, err := bls.NewLongKeyScheme(
+    family,
+    bls.MessageAugmentation,
+)
+```
+
+### Rogue Key Attack Prevention
+
+BLS requires protection against rogue key attacks:
+
+```go
+const (
+    // Basic: Requires distinct messages (not suitable for all protocols)
+    Basic RogueKeyPreventionAlgorithm = 0
+    
+    // MessageAugmentation: Prepends public key to message before signing
+    MessageAugmentation RogueKeyPreventionAlgorithm = 1
+    
+    // POP: Requires proof of possession for each public key
+    POP RogueKeyPreventionAlgorithm = 2
+)
+```
+
+### Key Generation
+
+```go
+keygen, err := scheme.Keygen()
+if err != nil {
+    return err
+}
+
+privateKey, publicKey, err := keygen.Generate(rand.Reader)
+if err != nil {
+    return err
+}
+
+// For deterministic keygen from seed
+keygen, err := scheme.Keygen(
+    bls.WithKeygenSeed(seedBytes),
+)
+privateKey, publicKey, err := keygen.GenerateWithSeed(ikm)
+```
+
+### Signing and Verification
+
+```go
+// Sign message
+signer, err := scheme.Signer(privateKey)
+if err != nil {
+    return err
+}
+
+message := []byte("consensus data")
+signature, err := signer.Sign(message)
+if err != nil {
+    return err
+}
+
+// Verify signature
+verifier, err := scheme.Verifier()
+if err != nil {
+    return err
+}
+
+err = verifier.Verify(signature, publicKey, message)
+```
+
+### Signature Aggregation
+
+Combine multiple signatures into one:
+
+```go
+// Collect signatures from multiple signers
+sig1, _ := signer1.Sign(message1)
+sig2, _ := signer2.Sign(message2)
+sig3, _ := signer3.Sign(message3)
+
+// Aggregate signatures
+aggSig, err := scheme.AggregateSignatures(sig1, sig2, sig3)
+if err != nil {
+    return err
+}
+
+// Verify aggregate signature
+verifier, err := scheme.Verifier()
+err = verifier.AggregateVerify(
+    aggSig,
+    []PublicKey{pk1, pk2, pk3},
+    []Message{message1, message2, message3},
+)
+```
+
+### Proof of Possession (POP)
+
+When using POP mode, each public key needs a proof:
+
+```go
+// Generate proof of possession
+signer, err := scheme.Signer(privateKey)
+pop, err := signer.ProveKnowledgeOfSecretKey()
+
+// Verify proof of possession
+verifier, err := scheme.Verifier(
+    bls.WithProofOfPossession(publicKey, pop),
+)
+
+// Now safe to aggregate with this public key
+```
+
+## Comparison of Signature Schemes
+
+| Feature | Schnorr | ECDSA | BLS |
+|---------|---------|-------|-----|
+| **Security Proof** | Yes (ROM) | No | Yes (ROM) |
+| **Signature Size** | 64 bytes | 64 bytes | 48-96 bytes |
+| **Signing Speed** | Fast | Fast | Slow (pairings) |
+| **Verification Speed** | Fast | Fast | Slow (pairings) |
+| **Aggregation** | Linear | No | Efficient |
+| **Threshold Support** | Excellent | Good | Excellent |
+| **Standardization** | BIP-340 | FIPS 186-5 | IETF Draft |
+| **Compatibility** | Bitcoin (new) | Universal | Ethereum 2.0 |
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Choosing a Signature Scheme">
+    Use **Schnorr** when you need:
+    - Provable security guarantees
+    - Threshold or multi-party protocols
+    - Linear signature aggregation
+    - Bitcoin Taproot compatibility
+    
+    Use **ECDSA** when you need:
+    - Maximum compatibility
+    - Existing infrastructure integration
+    - Public key recovery (Ethereum)
+    - FIPS compliance
+    
+    Use **BLS** when you need:
+    - Efficient signature aggregation
+    - Batch verification
+    - Consensus protocols (Ethereum 2.0)
+    - Short signatures with long keys acceptable
+  </Accordion>
+
+  <Accordion title="Nonce Generation Security">
+    **Critical**: Nonce reuse breaks all these schemes!
+    
+    - Always use cryptographically secure randomness (crypto/rand)
+    - For deterministic nonces, use RFC 6979 (ECDSA)
+    - In threshold protocols, use distributed nonce generation
+    - Never implement custom nonce generation
+    - Consider hardware RNGs for high-value keys
+  </Accordion>
+
+  <Accordion title="Key Management">
+    - Generate keys with cryptographically secure randomness
+    - Use hardware security modules (HSMs) for long-term keys
+    - Implement key rotation policies
+    - For deterministic keygen, use strong seed material
+    - Back up private keys securely
+    - Use BIP-32 hierarchical keys when appropriate
+  </Accordion>
+
+  <Accordion title="Message Handling">
+    - Hash messages before signing (defense in depth)
+    - Include context/domain separation in messages
+    - For BLS with MessageAugmentation, no pre-hashing needed
+    - Validate message formats before signing
+    - For ECDSA, be aware of digest-to-scalar conversion
+  </Accordion>
+
+  <Accordion title="Verification Best Practices">
+    - Always check verification return values
+    - Validate public keys before use
+    - For aggregated signatures, verify all components
+    - Cache verifiers for repeated use
+    - Use batch verification when available (BLS)
+    - For ECDSA recovery, verify the recovered key matches expected
+  </Accordion>
+</AccordionGroup>
+
+## Error Handling
+
+```go
+import (
+    "errors"
+    "github.com/bronlabs/bron-crypto/pkg/signatures/schnorrlike/schnorr"
+    "github.com/bronlabs/bron-crypto/pkg/signatures/ecdsa"
+    "github.com/bronlabs/bron-crypto/pkg/signatures/bls"
+)
+
+// Common signature errors
+if errors.Is(err, schnorr.ErrInvalidArgument) {
+    // Invalid input parameters
+} else if errors.Is(err, ecdsa.ErrFailed) {
+    // Signature operation failed
+} else if errors.Is(err, bls.ErrNotSupported) {
+    // Unsupported operation or algorithm
+}
+```
+
+## Related Topics
+
+<CardGroup cols={2}>
+  <Card title="Threshold Signatures" icon="users" href="/threshold-signatures/overview">
+    Distribute signing across multiple parties
+  </Card>
+  <Card title="Multi-Party Computation" icon="network-wired" href="/mpc/secret-sharing">
+    MPC-friendly signature protocols
+  </Card>
+  <Card title="Zero-Knowledge Proofs" icon="shield-halved" href="/proofs/sigma-protocols">
+    Prove knowledge of signatures without revealing them
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/signatures">
+    Complete signatures API documentation
+  </Card>
+</CardGroup>

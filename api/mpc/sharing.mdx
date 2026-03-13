@@ -1,0 +1,402 @@
+---
+title: "Secret Sharing"
+description: "API reference for secret sharing schemes including Shamir, Feldman, and Pedersen"
+---
+
+## Overview
+
+The `sharing` package defines interfaces and types for secret sharing schemes. Secret sharing allows a dealer to distribute a secret among n shareholders such that only authorized subsets can reconstruct it.
+
+## Core Types
+
+### ID
+
+Uniquely identifies a shareholder. IDs must be non-zero for polynomial-based schemes since they serve as evaluation points.
+
+```go
+type ID = internal.ID  // uint64
+```
+
+<Note>
+  Shareholder IDs start from 1 (not 0) because they are used as polynomial evaluation points in Shamir-based schemes.
+</Note>
+
+### Secret
+
+A value that can be shared among shareholders.
+
+```go
+type Secret[W any] base.Equatable[W]
+```
+
+### Share
+
+Represents a single shareholder's portion of a shared secret.
+
+```go
+type Share[S any] interface {
+    ID() ID
+    base.Hashable[S]
+}
+```
+
+<ResponseField name="ID" type="ID">
+  Returns the shareholder's unique identifier
+</ResponseField>
+
+### LinearShare
+
+Extends Share with homomorphic properties and scalar multiplication, enabling threshold-to-additive share conversion using Lagrange coefficients.
+
+```go
+type LinearShare[S interface {
+    Share[S]
+    algebra.HomomorphicLike[S, SV]
+}, SV any,
+] interface {
+    Share[S]
+    algebra.HomomorphicLike[S, SV]
+    algebra.Actable[S, algebra.Numeric]
+}
+```
+
+## Interfaces
+
+### SSS (Secret Sharing Scheme)
+
+Base interface for all secret sharing schemes.
+
+```go
+type SSS[S Share[S], W Secret[W], DO DealerOutput[S], AC accessstructures.Monotone] interface {
+    Name() Name
+    Deal(secret W, prng io.Reader) (DO, error)
+    DealRandom(prng io.Reader) (DO, W, error)
+    Reconstruct(shares ...S) (secret W, err error)
+    AccessStructure() AC
+}
+```
+
+<Expandable title="Methods">
+
+#### Name
+
+```go
+Name() Name
+```
+
+Returns the human-readable name of the scheme.
+
+#### Deal
+
+```go
+Deal(secret W, prng io.Reader) (DO, error)
+```
+
+Splits a secret into shares according to the access structure.
+
+<ParamField path="secret" type="W" required>
+  The secret to share
+</ParamField>
+
+<ParamField path="prng" type="io.Reader" required>
+  Cryptographically secure random number generator
+</ParamField>
+
+<ResponseField name="output" type="DO">
+  Contains the generated shares
+</ResponseField>
+
+#### DealRandom
+
+```go
+DealRandom(prng io.Reader) (DO, W, error)
+```
+
+Generates a random secret and shares it.
+
+<ResponseField name="output" type="DO">
+  Contains the generated shares
+</ResponseField>
+
+<ResponseField name="secret" type="W">
+  The randomly generated secret
+</ResponseField>
+
+#### Reconstruct
+
+```go
+Reconstruct(shares ...S) (secret W, err error)
+```
+
+Reconstructs the secret from an authorized subset of shares.
+
+<ParamField path="shares" type="...S" required>
+  The shares to reconstruct from (must form an authorized set)
+</ParamField>
+
+<ResponseField name="secret" type="W">
+  The reconstructed secret
+</ResponseField>
+
+<ResponseField name="error" type="error">
+  Error if the share set is unauthorized or invalid
+</ResponseField>
+
+#### AccessStructure
+
+```go
+AccessStructure() AC
+```
+
+Returns the access structure defining which subsets can reconstruct.
+
+</Expandable>
+
+### VSSS (Verifiable Secret Sharing Scheme)
+
+Extends SSS with the ability to verify shares against public verification material.
+
+```go
+type VSSS[S Share[S], W Secret[W], V VerificationMaterial, DO VerifiableDealerOutput[S, V], AC accessstructures.Monotone] interface {
+    SSS[S, W, DO, AC]
+    Reconstruct(shares ...S) (secret W, err error)
+    ReconstructAndVerify(reference V, shares ...S) (secret W, err error)
+    Verify(share S, reference V) (err error)
+}
+```
+
+<Expandable title="Additional Methods">
+
+#### ReconstructAndVerify
+
+```go
+ReconstructAndVerify(reference V, shares ...S) (secret W, err error)
+```
+
+Reconstructs the secret and verifies it against public verification material.
+
+<ParamField path="reference" type="V" required>
+  Public verification material (e.g., Feldman verification vector)
+</ParamField>
+
+<ParamField path="shares" type="...S" required>
+  The shares to reconstruct from
+</ParamField>
+
+#### Verify
+
+```go
+Verify(share S, reference V) (err error)
+```
+
+Verifies a single share against the verification material without reconstruction.
+
+<ParamField path="share" type="S" required>
+  The share to verify
+</ParamField>
+
+<ParamField path="reference" type="V" required>
+  Public verification material
+</ParamField>
+
+</Expandable>
+
+### LSSS (Linear Secret Sharing Scheme)
+
+A scheme where shares form a vector space, supporting conversion to additive shares.
+
+```go
+type LSSS[
+    S LinearShare[S, SV], SV any,
+    W interface {
+        Secret[W]
+        base.Transparent[WV]
+    }, WV algebra.GroupElement[WV], DO DealerOutput[S], AC accessstructures.Linear, DF any,
+] interface {
+    SSS[S, W, DO, AC]
+    DealAndRevealDealerFunc(secret W, prng io.Reader) (DO, DF, error)
+    DealRandomAndRevealDealerFunc(prng io.Reader) (DO, W, DF, error)
+    ConvertShareToAdditive(S, *unanimity.Unanimity) (*internal.AdditiveShare[WV], error)
+}
+```
+
+<Expandable title="Additional Methods">
+
+#### DealAndRevealDealerFunc
+
+```go
+DealAndRevealDealerFunc(secret W, prng io.Reader) (DO, DF, error)
+```
+
+Deals shares and reveals the dealer function (polynomial) for protocols that need it.
+
+#### DealRandomAndRevealDealerFunc
+
+```go
+DealRandomAndRevealDealerFunc(prng io.Reader) (DO, W, DF, error)
+```
+
+Generates a random secret, deals it, and reveals the dealer function.
+
+#### ConvertShareToAdditive
+
+```go
+ConvertShareToAdditive(S, *unanimity.Unanimity) (*internal.AdditiveShare[WV], error)
+```
+
+Converts a linear share to an additive share using Lagrange coefficients. This is essential for many MPC protocols.
+
+</Expandable>
+
+## Utility Functions
+
+### NewOrdinalShareholderSet
+
+```go
+func NewOrdinalShareholderSet(count uint) ds.Set[ID]
+```
+
+Creates a set of shareholder IDs from 1 to count. This is a convenience function for creating standard shareholder sets where IDs are sequential integers starting from 1.
+
+<ParamField path="count" type="uint" required>
+  The number of shareholders
+</ParamField>
+
+<ResponseField name="set" type="ds.Set[ID]">
+  A frozen set containing IDs from 1 to count
+</ResponseField>
+
+### CollectIDs
+
+```go
+func CollectIDs[S Share[S]](shares ...S) ([]ID, error)
+```
+
+Extracts the shareholder IDs from a slice of shares.
+
+<ParamField path="shares" type="...S" required>
+  The shares to extract IDs from
+</ParamField>
+
+<ResponseField name="ids" type="[]ID">
+  Slice of shareholder IDs
+</ResponseField>
+
+<ResponseField name="error" type="error">
+  Error if any share is nil
+</ResponseField>
+
+## Concrete Schemes
+
+### Shamir Secret Sharing
+
+Basic threshold secret sharing without verifiability.
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/sharing/scheme/shamir"
+
+const Name sharing.Name = "Shamir's Secret Sharing"
+```
+
+<Card title="Shamir Scheme" icon="diagram-project" href="/mpc/secret-sharing#shamir">
+  See the guide for usage examples
+</Card>
+
+#### SharingIDToLagrangeNode
+
+```go
+func SharingIDToLagrangeNode[FE algebra.PrimeFieldElement[FE]](
+    f algebra.PrimeField[FE], 
+    id sharing.ID
+) FE
+```
+
+Converts a shareholder ID to the corresponding evaluation point on the polynomial.
+
+#### LagrangeCoefficients
+
+```go
+func LagrangeCoefficients[FE algebra.PrimeFieldElement[FE]](
+    field algebra.PrimeField[FE], 
+    sharingIDs ...sharing.ID
+) (ds.Map[sharing.ID, FE], error)
+```
+
+Computes the Lagrange basis polynomial values at x=0 for the given set of shareholder IDs. For each shareholder i in set S, computes the Lagrange coefficient using the standard formula.
+
+### Feldman VSS
+
+Verifiable secret sharing using Feldman commitments.
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/sharing/vss/feldman"
+
+const Name sharing.Name = "Feldman's Verifiable Secret Sharing Scheme"
+```
+
+<Card title="Feldman VSS" icon="shield-check" href="/mpc/secret-sharing#feldman">
+  See the guide for usage examples
+</Card>
+
+### Pedersen VSS
+
+Verifiable secret sharing with information-theoretic hiding.
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/sharing/vss/pedersen"
+```
+
+<Card title="Pedersen VSS" icon="shield-halved" href="/mpc/secret-sharing#pedersen">
+  See the guide for usage examples
+</Card>
+
+### Additive Sharing
+
+Simple XOR or addition-based sharing for unanimity access structures.
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/sharing/scheme/additive"
+```
+
+## Access Structures
+
+### Threshold
+
+T-of-N threshold access structure.
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/sharing/accessstructures/threshold"
+```
+
+<Card title="Threshold Access Structures" icon="users" href="/mpc/secret-sharing#access-structures">
+  See the guide for creating access structures
+</Card>
+
+### Other Access Structures
+
+- **Unanimity** - All parties must participate
+- **Hierarchical** - Parties have different privilege levels
+- **CNF** - Conjunctive Normal Form boolean expressions
+- **Boolean Expressions** - Arbitrary boolean combinations
+
+## Errors
+
+```go
+var (
+    ErrIsNil         = internal.ErrIsNil          // Required value was nil
+    ErrValue         = internal.ErrValue          // Invalid value
+    ErrMembership    = internal.ErrMembership     // Invalid shareholder membership
+    ErrFailed        = internal.ErrFailed         // Operation failed
+    ErrArgument      = errs.New("invalid argument") // Invalid function arguments
+    ErrVerification  = errs.New("verification failed") // Share/proof verification failed
+    ErrType          = internal.ErrType           // Type mismatch
+    ErrUnauthorized  = errs.New("unauthorised")   // Unauthorised operation
+    ErrIsZero        = errs.New("is zero")        // Forbidden zero value
+)
+```
+
+## Related Packages
+
+- [Threshold Signatures](/api/mpc/tsig) - Uses secret sharing for threshold signing
+- [DKG](/api/mpc/dkg) - Distributed generation of shared secrets
+- [Secret Sharing Guide](/mpc/secret-sharing) - High-level overview and examples

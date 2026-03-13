@@ -1,0 +1,298 @@
+---
+title: Installation
+description: Install bron-crypto with all required prerequisites and dependencies
+---
+
+## Overview
+
+The bron-crypto library requires CGO and links against BoringSSL for side-channel resistant cryptographic operations. This guide walks you through installing all prerequisites and building the library.
+
+## Prerequisites
+
+Before installing bron-crypto, ensure you have the following tools installed:
+
+<Steps>
+  <Step title="Go 1.26+">
+    Install Go version 1.26 or higher. You can download it from [golang.org](https://golang.org/dl/).
+
+    Verify your Go installation:
+    ```bash
+    go version
+    # Should output: go version go1.26 or higher
+    ```
+  </Step>
+
+  <Step title="C/C++ Toolchain">
+    A C/C++ compiler is required for CGO. The library has been tested with GCC, but clang should also work.
+
+    **Ubuntu/Debian:**
+    ```bash
+    sudo apt-get update
+    sudo apt-get install build-essential
+    ```
+
+    **macOS:**
+    ```bash
+    xcode-select --install
+    ```
+
+    **Fedora/RHEL:**
+    ```bash
+    sudo dnf groupinstall "Development Tools"
+    ```
+  </Step>
+
+  <Step title="CMake">
+    CMake is used to build BoringSSL. Install version 3.10 or higher.
+
+    **Ubuntu/Debian:**
+    ```bash
+    sudo apt-get install cmake
+    ```
+
+    **macOS:**
+    ```bash
+    brew install cmake
+    ```
+
+    **Fedora/RHEL:**
+    ```bash
+    sudo dnf install cmake
+    ```
+
+    Verify installation:
+    ```bash
+    cmake --version
+    ```
+  </Step>
+
+  <Step title="Ninja Build System">
+    Ninja is the build system used by BoringSSL's CMake configuration.
+
+    **Ubuntu/Debian:**
+    ```bash
+    sudo apt-get install ninja-build
+    ```
+
+    **macOS:**
+    ```bash
+    brew install ninja
+    ```
+
+    **Fedora/RHEL:**
+    ```bash
+    sudo dnf install ninja-build
+    ```
+
+    Verify installation:
+    ```bash
+    ninja --version
+    ```
+  </Step>
+
+  <Step title="Git">
+    Git is required to vendor BoringSSL during the build process.
+
+    **Ubuntu/Debian:**
+    ```bash
+    sudo apt-get install git
+    ```
+
+    **macOS:**
+    Git is typically included with Xcode Command Line Tools.
+
+    **Fedora/RHEL:**
+    ```bash
+    sudo dnf install git
+    ```
+  </Step>
+</Steps>
+
+## Installation Methods
+
+### Method 1: Using go get (Recommended)
+
+The simplest way to add bron-crypto to your project:
+
+```bash
+go get github.com/bronlabs/bron-crypto
+```
+
+This will download the library and add it to your `go.mod` file.
+
+<Note>
+The first build will automatically clone and compile BoringSSL, which may take several minutes. Subsequent builds will be much faster.
+</Note>
+
+### Method 2: Manual Build from Source
+
+For development or to verify the build process:
+
+<Steps>
+  <Step title="Clone the Repository">
+    ```bash
+    git clone https://github.com/bronlabs/bron-crypto.git
+    cd bron-crypto
+    ```
+  </Step>
+
+  <Step title="Build BoringSSL and Compile">
+    Use the provided Makefile to build everything:
+
+    ```bash
+    make build
+    ```
+
+    This command:
+    1. Clones BoringSSL at the pinned version into `thirdparty/boringssl/`
+    2. Builds `libcrypto.a` using CMake and Ninja
+    3. Compiles all Go packages with the correct CGO flags
+  </Step>
+
+  <Step title="Verify Installation">
+    Run the test suite to ensure everything is working:
+
+    ```bash
+    make test
+    ```
+  </Step>
+</Steps>
+
+## Build Environment
+
+### CGO Environment Variables
+
+When building or running tests in your IDE or from the command line, you need to set the correct CGO flags to link against BoringSSL:
+
+```bash
+export CGO_CFLAGS="-I/path/to/bron-crypto/thirdparty/boringssl/include"
+export CGO_LDFLAGS="-L/path/to/bron-crypto/thirdparty/boringssl/build -lcrypto"
+```
+
+<Note>
+The Makefile automatically sets these flags for you. Only set them manually if you're running Go commands directly.
+</Note>
+
+### IDE Configuration
+
+#### VS Code
+
+Add the following to your `.vscode/settings.json`:
+
+```json
+{
+  "go.toolsEnvVars": {
+    "CGO_CFLAGS": "-I${workspaceFolder}/thirdparty/boringssl/include",
+    "CGO_LDFLAGS": "-L${workspaceFolder}/thirdparty/boringssl/build -lcrypto"
+  }
+}
+```
+
+#### GoLand / IntelliJ IDEA
+
+1. Go to **Run** → **Edit Configurations**
+2. Select your test configuration
+3. Add environment variables:
+   - `CGO_CFLAGS=-I/path/to/thirdparty/boringssl/include`
+   - `CGO_LDFLAGS=-L/path/to/thirdparty/boringssl/build -lcrypto`
+
+## Docker-Based Workflow (Optional)
+
+For a reproducible, isolated build environment:
+
+```bash
+./run-in-docker.sh make build
+./run-in-docker.sh make test
+```
+
+This builds a container from `build.Dockerfile` and mounts the repository, ensuring consistent builds across platforms.
+
+<Warning>
+Docker builds use a separate build directory (`docker-build/`) to avoid conflicts with host builds.
+</Warning>
+
+## Makefile Targets
+
+The project includes several useful Make targets:
+
+| Target | Description |
+|--------|-------------|
+| `make build` | Build BoringSSL and compile all Go packages |
+| `make test` | Run the complete test suite |
+| `make test-race` | Run tests with race detector enabled |
+| `make bench` | Run benchmarks |
+| `make lint` | Run linters (requires golangci-lint) |
+| `make coverage` | Generate test coverage report |
+| `make clean` | Remove build artifacts and BoringSSL |
+
+## Troubleshooting
+
+### BoringSSL Build Fails
+
+If the BoringSSL build fails, ensure you have:
+- CMake 3.10 or higher
+- Ninja build system
+- A working C/C++ compiler
+
+You can rebuild just BoringSSL:
+
+```bash
+make clean
+make build-boringssl
+```
+
+### CGO Linking Errors
+
+If you see linker errors like "undefined reference to crypto functions":
+
+1. Verify BoringSSL was built:
+   ```bash
+   ls thirdparty/boringssl/build/libcrypto.a
+   ```
+
+2. Ensure CGO flags are set correctly
+3. Try rebuilding from scratch:
+   ```bash
+   make clean
+   make build
+   ```
+
+### Go Version Mismatch
+
+The library requires Go 1.26+. If you have an older version:
+
+```bash
+go version  # Check current version
+# Upgrade Go from golang.org/dl/
+```
+
+### Permission Errors on Linux
+
+If you encounter permission errors during installation:
+
+```bash
+# Don't use sudo with go get
+# Instead, ensure your GOPATH is writable:
+chmod -R u+w $GOPATH
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Build your first application with bron-crypto
+  </Card>
+  <Card title="API Reference" icon="code" href="https://pkg.go.dev/github.com/bronlabs/bron-crypto">
+    Explore the complete API documentation
+  </Card>
+</CardGroup>
+
+## Security Considerations
+
+<Warning>
+This library is intended for use by experienced cryptographers and developers who understand the security implications of the protocols involved. If you are not familiar with the underlying cryptographic primitives, please consult with a cryptography expert before using this library in production.
+</Warning>
+
+The library has been audited by [Trail of Bits](https://github.com/trailofbits/publications#cryptography-reviews). The audit report is available in the `audits/` directory of the source repository.
+
+For security issues, see [SECURITY.md](https://github.com/bronlabs/bron-crypto/blob/main/SECURITY.md) in the repository.

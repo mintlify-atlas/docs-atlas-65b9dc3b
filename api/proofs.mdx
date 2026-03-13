@@ -1,0 +1,507 @@
+---
+title: 'Proofs'
+description: 'API reference for zero-knowledge proof systems in Bron Crypto'
+---
+
+## Overview
+
+The proofs package provides zero-knowledge proof systems, including sigma protocols for proving knowledge of discrete logarithms, commitment openings, and other cryptographic relations. The implementation follows the Maurer framework for composable sigma protocols.
+
+## Sigma Protocol Types
+
+### Name
+
+```go
+type Name string
+```
+
+Identifies a sigma protocol implementation.
+
+### Statement
+
+```go
+type Statement base.BytesLike
+```
+
+The public statement being proven (e.g., a public key, commitment, etc.).
+
+### Witness
+
+```go
+type Witness base.BytesLike
+```
+
+The private witness (secret) that proves the statement (e.g., private key, opening).
+
+### Commitment
+
+```go
+type Commitment base.BytesLike
+```
+
+The prover's first message in the sigma protocol.
+
+### State
+
+```go
+type State any
+```
+
+The prover's internal state during protocol execution.
+
+### Response
+
+```go
+type Response base.BytesLike
+```
+
+The prover's response to the verifier's challenge.
+
+### ChallengeBytes
+
+```go
+type ChallengeBytes []byte
+```
+
+Binary encoding of the challenge space. Sigma protocols are defined on an arbitrary challenge space; this standardizes on byte encoding to ease OR-composition and transcript handling.
+
+## Protocol Interface
+
+### Protocol
+
+```go
+type Protocol[X Statement, W Witness, A Commitment, S State, Z Response] interface {
+    Name() Name
+    ComputeProverCommitment(statement X, witness W) (A, S, error)
+    ComputeProverResponse(statement X, witness W, commitment A, state S, challenge ChallengeBytes) (Z, error)
+    Verify(statement X, commitment A, challenge ChallengeBytes, response Z) error
+    RunSimulator(statement X, challenge ChallengeBytes) (A, Z, error)
+    SpecialSoundness() uint
+    SoundnessError() uint
+    GetChallengeBytesLength() int
+    ValidateStatement(statement X, witness W) error
+}
+```
+
+Defines the complete sigma protocol interface.
+
+<ParamField path="Name" type="function">
+  Returns the protocol identifier.
+</ParamField>
+
+<ParamField path="ComputeProverCommitment" type="function">
+  Computes the prover's first message (commitment).
+  
+  <Expandable title="Parameters">
+    <ResponseField name="statement" type="X" required>
+      The public statement
+    </ResponseField>
+    <ResponseField name="witness" type="W" required>
+      The secret witness
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="commitment" type="A">
+      The prover's commitment
+    </ResponseField>
+    <ResponseField name="state" type="S">
+      Internal prover state
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if commitment computation fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="ComputeProverResponse" type="function">
+  Computes the prover's response to the verifier's challenge.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="statement" type="X" required>
+      The public statement
+    </ResponseField>
+    <ResponseField name="witness" type="W" required>
+      The secret witness
+    </ResponseField>
+    <ResponseField name="commitment" type="A" required>
+      The prover's commitment
+    </ResponseField>
+    <ResponseField name="state" type="S" required>
+      Internal prover state
+    </ResponseField>
+    <ResponseField name="challenge" type="ChallengeBytes" required>
+      The verifier's challenge
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="response" type="Z">
+      The prover's response
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if response computation fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="Verify" type="function">
+  Verifies a complete transcript (commitment, challenge, response).
+  
+  <Expandable title="Parameters">
+    <ResponseField name="statement" type="X" required>
+      The public statement
+    </ResponseField>
+    <ResponseField name="commitment" type="A" required>
+      The prover's commitment
+    </ResponseField>
+    <ResponseField name="challenge" type="ChallengeBytes" required>
+      The challenge
+    </ResponseField>
+    <ResponseField name="response" type="Z" required>
+      The prover's response
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="error" type="error">
+      Error if verification fails, nil if successful
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="RunSimulator" type="function">
+  Produces a simulated transcript that is statistically identical to (or indistinguishable from) real prover output. This demonstrates the honest-verifier zero-knowledge property.
+  
+  The simulator "rewinds" by creating the response first, then computing a commitment that makes the transcript valid.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="statement" type="X" required>
+      The public statement
+    </ResponseField>
+    <ResponseField name="challenge" type="ChallengeBytes" required>
+      The challenge to simulate for
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="commitment" type="A">
+      Simulated commitment
+    </ResponseField>
+    <ResponseField name="response" type="Z">
+      Simulated response
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if simulation fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="SpecialSoundness" type="function">
+  Returns n for which the protocol has n-special soundness.
+  
+  This is the minimal number of distinct, valid transcripts T_i = (x, e_i, z_i) for i = 1, 2, ..., n required for a polynomial-time witness extractor to exist.
+</ParamField>
+
+<ParamField path="SoundnessError" type="function">
+  Returns the statistical soundness error s of the protocol.
+  
+  The probability that a cheating prover can succeed is ≤ 2^(-s). For interactive proofs it must be at least base.StatisticalSecurity, for non-interactive proofs at least base.ComputationalSecurity.
+</ParamField>
+
+<ParamField path="GetChallengeBytesLength" type="function">
+  Returns the length of the challenge in bytes.
+</ParamField>
+
+<ParamField path="ValidateStatement" type="function">
+  Validates that a statement-witness pair is well-formed.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="statement" type="X" required>
+      The statement to validate
+    </ResponseField>
+    <ResponseField name="witness" type="W" required>
+      The corresponding witness
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+## Interactive Participants
+
+### Prover
+
+```go
+type Prover[X Statement, W Witness, A Commitment, S State, Z Response] struct {
+    // Internal fields
+}
+```
+
+Implements the interactive sigma protocol prover.
+
+#### NewProver
+
+```go
+func NewProver[X Statement, W Witness, A Commitment, S State, Z Response](
+    sessionID network.SID, 
+    transcript transcripts.Transcript, 
+    sigmaProtocol Protocol[X, W, A, S, Z], 
+    statement X, 
+    witness W,
+) (*Prover[X, W, A, S, Z], error)
+```
+
+Constructs a new sigma protocol prover.
+
+<ParamField path="NewProver" type="function">
+  <Expandable title="Parameters">
+    <ResponseField name="sessionID" type="network.SID" required>
+      Unique session identifier
+    </ResponseField>
+    <ResponseField name="transcript" type="transcripts.Transcript" required>
+      Transcript for recording protocol messages
+    </ResponseField>
+    <ResponseField name="sigmaProtocol" type="Protocol[X, W, A, S, Z]" required>
+      The sigma protocol implementation
+    </ResponseField>
+    <ResponseField name="statement" type="X" required>
+      The public statement to prove
+    </ResponseField>
+    <ResponseField name="witness" type="W" required>
+      The secret witness
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="prover" type="*Prover[X, W, A, S, Z]">
+      Initialized prover instance
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if initialization fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+#### Prover.Round1
+
+```go
+func (p *Prover[X, W, A, S, Z]) Round1() (A, error)
+```
+
+<ParamField path="Round1" type="function">
+  Executes the prover's first round, computing and returning the commitment.
+  
+  <Expandable title="Returns">
+    <ResponseField name="commitment" type="A">
+      The prover's commitment
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if round execution fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+#### Prover.Round3
+
+```go
+func (p *Prover[X, W, A, S, Z]) Round3(challengeBytes []byte) (Z, error)
+```
+
+<ParamField path="Round3" type="function">
+  Executes the prover's third round, computing the response to the verifier's challenge.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="challengeBytes" type="[]byte" required>
+      The verifier's challenge
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="response" type="Z">
+      The prover's response
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if round execution fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### Verifier
+
+```go
+type Verifier[X Statement, W Witness, A Commitment, S State, Z Response] struct {
+    // Internal fields
+}
+```
+
+Implements the interactive sigma protocol verifier.
+
+#### NewVerifier
+
+```go
+func NewVerifier[X Statement, W Witness, A Commitment, S State, Z Response](
+    sessionID network.SID, 
+    transcript transcripts.Transcript, 
+    sigmaProtocol Protocol[X, W, A, S, Z], 
+    statement X, 
+    prng io.Reader,
+) (*Verifier[X, W, A, S, Z], error)
+```
+
+Constructs a new sigma protocol verifier.
+
+<ParamField path="NewVerifier" type="function">
+  <Expandable title="Parameters">
+    <ResponseField name="sessionID" type="network.SID" required>
+      Unique session identifier
+    </ResponseField>
+    <ResponseField name="transcript" type="transcripts.Transcript" required>
+      Transcript for recording protocol messages
+    </ResponseField>
+    <ResponseField name="sigmaProtocol" type="Protocol[X, W, A, S, Z]" required>
+      The sigma protocol implementation
+    </ResponseField>
+    <ResponseField name="statement" type="X" required>
+      The public statement to verify
+    </ResponseField>
+    <ResponseField name="prng" type="io.Reader" required>
+      Source of randomness for challenge generation
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="verifier" type="*Verifier[X, W, A, S, Z]">
+      Initialized verifier instance
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if initialization fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+#### Verifier.Round2
+
+```go
+func (v *Verifier[X, W, A, S, Z]) Round2(commitment A) ([]byte, error)
+```
+
+<ParamField path="Round2" type="function">
+  Executes the verifier's second round, sampling and returning a random challenge.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="commitment" type="A" required>
+      The prover's commitment from Round 1
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="challengeBytes" type="[]byte">
+      The sampled challenge
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if challenge generation fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+#### Verifier.Verify
+
+```go
+func (v *Verifier[X, W, A, S, Z]) Verify(response Z) error
+```
+
+<ParamField path="Verify" type="function">
+  Checks the prover's response and completes verification.
+  
+  <Expandable title="Parameters">
+    <ResponseField name="response" type="Z" required>
+      The prover's response from Round 3
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="error" type="error">
+      Error if verification fails, nil if successful
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+## Schnorr Protocol
+
+Schnorr's protocol for proving knowledge of discrete logarithm: given generator g and public element X, prove knowledge of w such that X = g^w.
+
+### Types
+
+```go
+package schnorr
+
+const Name sigma.Name = "SCHNORR-dlog_pok-"
+
+type Witness[S algebra.PrimeFieldElement[S]] = maurer09.Witness[S]
+type Statement[G algebra.PrimeGroupElement[G, S], S algebra.PrimeFieldElement[S]] = maurer09.Statement[G]
+type State[S algebra.PrimeFieldElement[S]] = maurer09.State[S]
+type Commitment[G algebra.PrimeGroupElement[G, S], S algebra.PrimeFieldElement[S]] = maurer09.Commitment[G]
+type Response[S algebra.PrimeFieldElement[S]] = maurer09.Response[S]
+```
+
+### NewWitness
+
+```go
+func NewWitness[S algebra.PrimeFieldElement[S]](w S) *Witness[S]
+```
+
+Creates a new witness from a secret scalar.
+
+### NewStatement
+
+```go
+func NewStatement[G algebra.PrimeGroupElement[G, S], S algebra.PrimeFieldElement[S]](x G) *Statement[G, S]
+```
+
+Creates a new statement from a public group element.
+
+### NewProtocol
+
+```go
+func NewProtocol[G algebra.PrimeGroupElement[G, S], S algebra.PrimeFieldElement[S]](
+    generator G, 
+    prng io.Reader,
+) (*Protocol[G, S], error)
+```
+
+Creates a new Schnorr protocol instance.
+
+<ParamField path="NewProtocol" type="function">
+  <Expandable title="Parameters">
+    <ResponseField name="generator" type="G" required>
+      The group generator
+    </ResponseField>
+    <ResponseField name="prng" type="io.Reader" required>
+      Source of randomness
+    </ResponseField>
+  </Expandable>
+  
+  <Expandable title="Returns">
+    <ResponseField name="protocol" type="*Protocol[G, S]">
+      Initialized Schnorr protocol
+    </ResponseField>
+    <ResponseField name="error" type="error">
+      Error if initialization fails
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+## Related Packages
+
+- **github.com/bronlabs/bron-crypto/pkg/proofs/sigma** - Core sigma protocol framework
+- **github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compiler** - Fiat-Shamir and Fischlin compilers
+- **github.com/bronlabs/bron-crypto/pkg/proofs/sigma/compose** - AND and OR composition
+- **github.com/bronlabs/bron-crypto/pkg/proofs/dlog** - Discrete logarithm proofs
+- **github.com/bronlabs/bron-crypto/pkg/proofs/okamoto** - Okamoto commitment proofs
+- **github.com/bronlabs/bron-crypto/pkg/proofs/paillier** - Paillier-specific proofs
+
+## Sources
+
+- `pkg/proofs/sigma/sigma.go` - Core sigma protocol types
+- `pkg/proofs/sigma/prover.go` - Interactive prover
+- `pkg/proofs/sigma/verifier.go` - Interactive verifier
+- `pkg/proofs/dlog/schnorr/protocol.go` - Schnorr protocol

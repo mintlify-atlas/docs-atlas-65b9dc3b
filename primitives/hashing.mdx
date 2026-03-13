@@ -1,0 +1,500 @@
+---
+title: "Hashing and Transcripts"
+description: "Cryptographic hash functions, HMAC, KMAC, and transcript protocols for Fiat-Shamir transforms"
+---
+
+## Overview
+
+Bron Crypto provides comprehensive hashing utilities and transcript protocols for cryptographic applications:
+
+- **Hash Functions**: Generic interface supporting SHA-2, SHA-3, BLAKE2, and more
+- **HMAC**: Hash-based message authentication codes
+- **KMAC**: Keccak message authentication codes (NIST SP 800-185)
+- **Transcripts**: Protocol transcript management for Fiat-Shamir transforms
+- **Domain Separation**: Safe composition of hash-based protocols
+
+## Hash Functions
+
+### Basic Hashing
+
+The `Hash` function provides a generic interface for all hash functions:
+
+```go
+import (
+    "crypto/sha256"
+    "github.com/bronlabs/bron-crypto/pkg/hashing"
+)
+
+// Hash single input
+data := []byte("message")
+digest, err := hashing.Hash(sha256.New, data)
+if err != nil {
+    return err
+}
+
+// Hash multiple inputs
+digest, err := hashing.Hash(
+    sha256.New,
+    []byte("part1"),
+    []byte("part2"),
+    []byte("part3"),
+)
+```
+
+### Supported Hash Functions
+
+```go
+import (
+    "crypto/sha256"
+    "crypto/sha512"
+    "golang.org/x/crypto/blake2b"
+    "golang.org/x/crypto/blake2s"
+    "golang.org/x/crypto/sha3"
+)
+
+// SHA-2 family
+sha256.New()      // SHA-256 (32 bytes)
+sha256.New224()   // SHA-224 (28 bytes)
+sha512.New()      // SHA-512 (64 bytes)
+sha512.New384()   // SHA-384 (48 bytes)
+sha512.New512_256() // SHA-512/256 (32 bytes)
+
+// SHA-3 family
+sha3.New256()     // SHA3-256
+sha3.New384()     // SHA3-384
+sha3.New512()     // SHA3-512
+
+// BLAKE2
+blake2b.New256()  // BLAKE2b-256
+blake2b.New512()  // BLAKE2b-512
+blake2s.New256()  // BLAKE2s-256
+```
+
+### Length-Prefixed Hashing
+
+For unambiguous encoding of variable-length inputs:
+
+```go
+// Hash with index and length prefixing
+// Format: hash(index₁||len₁||data₁||index₂||len₂||data₂||...)
+digest, err := hashing.HashIndexLengthPrefixed(
+    sha256.New,
+    []byte("input1"),
+    []byte("input2"),
+    []byte("input3"),
+)
+if err != nil {
+    return err
+}
+```
+
+<Note>
+  Use `HashIndexLengthPrefixed` when concatenating variable-length inputs to prevent collision attacks. For example: `Hash("a", "bc")` vs `Hash("ab", "c")` produce different outputs with length prefixing.
+</Note>
+
+### Hash Chaining
+
+For iterative hashing where each output feeds into the next:
+
+```go
+// Compute H(H(...H(H(0||x₁)||x₂)...||xₙ₋₁)||xₙ)
+result, err := hashing.HashChain(
+    sha256.New,
+    []byte("input1"),
+    []byte("input2"),
+    []byte("input3"),
+)
+```
+
+## HMAC (Hash-based Message Authentication)
+
+HMAC provides authenticated hashing using a secret key:
+
+```go
+import "crypto/sha256"
+
+// Generate HMAC
+key := []byte("secret-key")
+message := []byte("data to authenticate")
+
+mac, err := hashing.Hmac(
+    key,
+    sha256.New,
+    message,
+)
+if err != nil {
+    return err
+}
+
+// Verify HMAC
+expectedMac, err := hashing.Hmac(key, sha256.New, receivedMessage)
+if subtle.ConstantTimeCompare(mac, expectedMac) != 1 {
+    return errors.New("HMAC verification failed")
+}
+```
+
+### Length-Prefixed HMAC
+
+```go
+// HMAC with length prefixing for multiple inputs
+mac, err := hashing.HmacIndexLengthPrefixed(
+    key,
+    sha256.New,
+    []byte("message1"),
+    []byte("message2"),
+    []byte("message3"),
+)
+```
+
+## KMAC (Keccak Message Authentication)
+
+KMAC is a PRF and keyed hash function based on Keccak (SHA-3) defined in NIST SP 800-185:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/hashing/kmac"
+
+// KMAC256
+key := []byte("my-secret-key")  // At least 32 bytes for 256-bit security
+customization := []byte("MyProtocol-v1")
+tagSize := 32  // Output length in bytes
+
+mac, err := hashing.Kmac(
+    key,
+    customization,
+    tagSize,
+    kmac.New256,  // Use KMAC256
+    []byte("message to authenticate"),
+)
+if err != nil {
+    return err
+}
+
+// KMAC128 (for 128-bit security)
+mac, err := hashing.Kmac(
+    key,
+    customization,
+    16,
+    kmac.New128,  // Use KMAC128
+    message,
+)
+```
+
+<Warning>
+  KMAC requires the key length to be at least half the output size to meet the security level. For KMAC256 with 32-byte output, use at least 16-byte keys (32 bytes recommended).
+</Warning>
+
+### Length-Prefixed KMAC
+
+```go
+mac, err := hashing.KmacIndexLengthPrefixed(
+    key,
+    customization,
+    32,
+    kmac.New256,
+    []byte("input1"),
+    []byte("input2"),
+)
+```
+
+## Transcript Protocols
+
+Transcripts provide a secure way to compute Fiat-Shamir challenges in interactive protocols. They implement a public-coin protocol recorder.
+
+### Transcript Interface
+
+```go pkg/transcripts/transcripts.go
+type Transcript interface {
+    AppendDomainSeparator(tag string)
+    AppendBytes(label string, messages ...[]byte)
+    ExtractBytes(label string, outLen uint) ([]byte, error)
+    Clone() Transcript
+}
+```
+
+### Hagrid Transcripts
+
+Hagrid is the default transcript implementation based on cSHAKE256:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/transcripts/hagrid"
+
+// Create transcript bound to protocol name
+transcript := hagrid.NewTranscript("MyZKProtocol-v1.0")
+
+// Add domain separator
+transcript.AppendDomainSeparator("commitment-phase")
+
+// Append protocol messages
+transcript.AppendBytes("commitment", commitmentBytes)
+transcript.AppendBytes("public-input", publicInput)
+
+// Extract challenge
+challenge, err := transcript.ExtractBytes("challenge", 32)
+if err != nil {
+    return err
+}
+
+// Continue with next phase
+transcript.AppendDomainSeparator("response-phase")
+transcript.AppendBytes("response", responseBytes)
+```
+
+### Transcript Features
+
+<CardGroup cols={2}>
+  <Card title="Domain Separation" icon="layer-group">
+    Explicit phase separation prevents cross-protocol attacks
+  </Card>
+  <Card title="Labeled Inputs" icon="tag">
+    Each message has a label for clarity and security
+  </Card>
+  <Card title="Length Extension Resistant" icon="shield">
+    Fork-based extraction prevents length extension
+  </Card>
+  <Card title="Cloneable" icon="copy">
+    Fork transcripts for parallel protocol branches
+  </Card>
+</CardGroup>
+
+### Fiat-Shamir Transform Example
+
+```go
+// Interactive proof → Non-interactive using transcript
+type SchnorrProof struct {
+    Commitment Point
+    Response   Scalar
+}
+
+func ProveSchnorr(x Scalar, g, h Point) (*SchnorrProof, error) {
+    transcript := hagrid.NewTranscript("SchnorrProof-v1")
+    
+    // Round 1: Prover commits
+    r := RandomScalar()
+    commitment := g.ScalarMul(r)  // R = g^r
+    
+    transcript.AppendDomainSeparator("commitment")
+    transcript.AppendBytes("R", commitment.Bytes())
+    transcript.AppendBytes("G", g.Bytes())
+    transcript.AppendBytes("H", h.Bytes())
+    
+    // Fiat-Shamir: Extract challenge from transcript
+    challengeBytes, _ := transcript.ExtractBytes("challenge", 32)
+    challenge := ScalarFromBytes(challengeBytes)
+    
+    // Round 2: Prover responds
+    response := r.Add(challenge.Mul(x))  // s = r + cx
+    
+    return &SchnorrProof{
+        Commitment: commitment,
+        Response:   response,
+    }, nil
+}
+
+func VerifySchnorr(proof *SchnorrProof, g, h Point) bool {
+    // Verifier reconstructs same challenge
+    transcript := hagrid.NewTranscript("SchnorrProof-v1")
+    transcript.AppendDomainSeparator("commitment")
+    transcript.AppendBytes("R", proof.Commitment.Bytes())
+    transcript.AppendBytes("G", g.Bytes())
+    transcript.AppendBytes("H", h.Bytes())
+    
+    challengeBytes, _ := transcript.ExtractBytes("challenge", 32)
+    challenge := ScalarFromBytes(challengeBytes)
+    
+    // Verify: g^s == R · h^c
+    lhs := g.ScalarMul(proof.Response)
+    rhs := proof.Commitment.Add(h.ScalarMul(challenge))
+    return lhs.Equal(rhs)
+}
+```
+
+### Cloning Transcripts
+
+Fork transcripts for parallel protocol branches:
+
+```go
+// Main protocol transcript
+mainTranscript := hagrid.NewTranscript("Protocol")
+mainTranscript.AppendBytes("setup", setupData)
+
+// Fork for sub-protocol A
+transcriptA := mainTranscript.Clone()
+transcriptA.AppendDomainSeparator("sub-protocol-A")
+challengeA, _ := transcriptA.ExtractBytes("challenge", 32)
+
+// Fork for sub-protocol B
+transcriptB := mainTranscript.Clone()
+transcriptB.AppendDomainSeparator("sub-protocol-B")
+challengeB, _ := transcriptB.ExtractBytes("challenge", 32)
+
+// Main transcript unchanged
+```
+
+## Domain Separation
+
+Proper domain separation prevents cross-protocol attacks:
+
+```go
+// Bad: No domain separation
+hash := sha256.Sum256(append(data1, data2...))
+
+// Good: Protocol-specific domain separation
+transcript := hagrid.NewTranscript("MyProtocol-v2.1")
+transcript.AppendDomainSeparator("key-derivation")
+transcript.AppendBytes("context", contextData)
+key, _ := transcript.ExtractBytes("key", 32)
+```
+
+### Domain Separation Best Practices
+
+<AccordionGroup>
+  <Accordion title="Protocol Identification">
+    - Include protocol name and version in transcript initialization
+    - Use unique protocol names: `"MyProtocol-v1.0"`
+    - Version changes trigger new protocol name
+    - Document protocol name in specification
+  </Accordion>
+
+  <Accordion title="Phase Separation">
+    - Use `AppendDomainSeparator` between protocol phases
+    - Clear phase names: `"commitment"`, `"challenge"`, `"response"`
+    - One domain separator per logical phase
+    - Document phase structure
+  </Accordion>
+
+  <Accordion title="Label Conventions">
+    - Descriptive labels for `AppendBytes` and `ExtractBytes`
+    - Consistent naming: `"public-key"`, not `"pk"` or `"pubkey"`
+    - Document all labels in protocol specification
+    - Avoid label reuse within same protocol
+  </Accordion>
+
+  <Accordion title="Customization Strings">
+    - For KMAC, use application-specific customization
+    - Format: `"Application-Purpose"`
+    - Examples: `"TLS-1.3-Key-Derivation"`, `"Signal-Message-Key"`
+    - Empty string only if specified by standard
+  </Accordion>
+</AccordionGroup>
+
+## Special-Purpose Hashing
+
+### BIP-340 Tagged Hashes
+
+Bitcoin BIP-340 uses tagged hashes for domain separation:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/hashing/bip340"
+
+// BIP-340 tagged hash: SHA256(SHA256(tag) || SHA256(tag) || msg)
+tag := "BIP0340/challenge"
+message := []byte("data")
+
+digest := bip340.TaggedHash(tag, message)
+```
+
+### Poseidon Hash
+
+For zero-knowledge circuits and SNARK-friendly hashing:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/hashing/poseidon"
+
+// Poseidon hash for field elements
+hasher := poseidon.New()
+inputs := []FieldElement{fe1, fe2, fe3}
+output := hasher.Hash(inputs)
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Choosing a Hash Function">
+    Use **SHA-256** for:
+    - General-purpose hashing
+    - Bitcoin/blockchain applications
+    - Maximum compatibility
+    
+    Use **SHA3-256** for:
+    - Post-quantum security margin
+    - NIST standard compliance
+    - New protocol designs
+    
+    Use **BLAKE2b** for:
+    - High-performance applications
+    - Keyed hashing without HMAC overhead
+    - Modern protocols
+    
+    Use **Poseidon** for:
+    - Zero-knowledge proof systems
+    - SNARK/STARK applications
+    - Field element hashing
+  </Accordion>
+
+  <Accordion title="HMAC vs KMAC">
+    Use **HMAC** when:
+    - Working with SHA-2 or BLAKE2
+    - Need FIPS 198-1 compliance
+    - Maximum compatibility required
+    - Standard PRF/MAC construction
+    
+    Use **KMAC** when:
+    - Working with SHA-3/Keccak
+    - Need customization strings
+    - Want native keyed hash (faster than HMAC)
+    - NIST SP 800-185 compliance needed
+  </Accordion>
+
+  <Accordion title="Transcript Usage">
+    - Always use transcripts for Fiat-Shamir transforms
+    - Choose meaningful protocol and phase names
+    - Append all public values to transcript
+    - Extract challenges with appropriate labels
+    - Document transcript structure in protocol spec
+    - Clone transcripts instead of manual forking
+  </Accordion>
+
+  <Accordion title="Security Considerations">
+    - Use length prefixing for variable-length inputs
+    - Include version numbers in domain separation
+    - Never truncate hash outputs unsafely
+    - Use constant-time comparison for MACs
+    - Ensure sufficient MAC/tag lengths (≥16 bytes)
+    - For KMAC, key length ≥ output_length/2
+  </Accordion>
+</AccordionGroup>
+
+## Error Handling
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/hashing/kmac"
+
+// KMAC specific errors
+if errors.Is(err, kmac.ErrInvalidKeyLength) {
+    // Key too short for security level
+}
+
+// Transcript extraction errors
+challenge, err := transcript.ExtractBytes("challenge", 32)
+if err != nil {
+    // Failed to extract (shouldn't happen with Hagrid)
+    return err
+}
+```
+
+## Related Topics
+
+<CardGroup cols={2}>
+  <Card title="Zero-Knowledge Proofs" icon="shield-halved" href="/proofs/compilers">
+    Use transcripts for Fiat-Shamir transforms
+  </Card>
+  <Card title="Sigma Protocols" icon="shield" href="/proofs/sigma-protocols">
+    Interactive proof protocols with transcripts
+  </Card>
+  <Card title="Commitments" icon="lock" href="/primitives/commitments">
+    Hash-based commitment schemes
+  </Card>
+  <Card title="Multi-Party Computation" icon="users" href="/mpc/secret-sharing">
+    Use transcripts in MPC protocols
+  </Card>
+</CardGroup>

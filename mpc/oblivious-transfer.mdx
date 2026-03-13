@@ -1,0 +1,532 @@
+---
+title: 'Oblivious Transfer'
+description: 'Base OT protocols and efficient OT extensions for secure two-party computation'
+---
+
+## Overview
+
+Oblivious Transfer (OT) is a fundamental cryptographic primitive for secure two-party computation. In a 1-out-of-2 OT, a sender has two messages `(m₀, m₁)` and a receiver has a choice bit `x ∈ {0,1}`. The receiver learns `mₓ` while the sender learns nothing about `x`.
+
+<Info>
+Bron Crypto implements both base OT protocols and efficient OT extensions that can generate millions of OTs from a small number of base OTs.
+</Info>
+
+## OT Flavors
+
+Bron Crypto implements three flavors of oblivious transfer:
+
+<CardGroup cols={3}>
+  <Card title="Random OT" icon="shuffle">
+    Messages are randomly sampled
+  </Card>
+  <Card title="Standard OT" icon="message">
+    Sender chooses both messages
+  </Card>
+  <Card title="Correlated OT" icon="link">
+    Messages have algebraic correlation
+  </Card>
+</CardGroup>
+
+### Random OT (ROT)
+
+The base protocol where both messages are randomly generated:
+
+```
+Sender                                    Receiver
+       ┌─────────────────┐
+       │  s₀, s₁ ← rand  │◄──── choice x ∈ {0,1}
+       │  rₓ = sₓ        │
+       └─────────────────┘
+(s₀, s₁) ◄──────┴──────► rₓ
+```
+
+- Sender gets random `(s₀, s₁)`
+- Receiver gets `rₓ = sₓ` based on choice `x`
+- Neither party chooses the messages
+
+### Standard OT
+
+Sender encrypts chosen messages using ROT outputs:
+
+```
+Sender                                    Receiver
+m₀, m₁
+  │
+  ▼
+c₀ = m₀ ⊕ s₀
+c₁ = m₁ ⊕ s₁
+  │                                        x ∈ {0,1}
+  └─────────► (c₀, c₁) ──────────────────►
+                                           mₓ = cₓ ⊕ rₓ
+```
+
+### Correlated OT (COT)
+
+Establishes additive shares of `a·x` over a field:
+
+```
+Sender (a ∈ ℤq)                          Receiver (x ∈ {0,1})
+  │
+  ▼
+z_A = s₀
+τ = s₁ - s₀ + a
+  │
+  └─────────► τ ────────────────────────►
+                                          z_B = τ·x - rₓ
+
+Result: z_A + z_B = a·x
+```
+
+## Base OT Protocols
+
+Base OT protocols use public-key cryptography to implement OT from scratch. Bron Crypto provides two implementations:
+
+### BBOT (Batched Base OT)
+
+**Endemic security** protocol from [MRR21](https://eprint.iacr.org/2021/682):
+
+- **Rounds**: 3
+- **Security**: Endemic (secure against malicious senders, honest receivers)
+- **Performance**: Fast, suitable for OT extension seeds
+- **Location**: `pkg/ot/base/ecbbot`
+
+<Note>
+Location: `pkg/ot/base/ecbbot`
+
+Paper: "Batching Base Oblivious Transfers" (MRR21)
+</Note>
+
+#### Usage Example
+
+```go
+import (
+    "crypto/rand"
+    "github.com/bronlabs/bron-crypto/pkg/base/algebra"
+    "github.com/bronlabs/bron-crypto/pkg/network"
+    "github.com/bronlabs/bron-crypto/pkg/ot/base/ecbbot"
+    "github.com/bronlabs/bron-crypto/pkg/transcripts"
+)
+
+// Initialize sender
+group := algebra.Secp256k1Group()
+sessionID := network.NewRandomSID()
+tape := transcripts.New("OT-Session")
+
+xi := 256  // Batch size (multiple of 128)
+l := 128   // Message length in bits
+
+suite, err := ecbbot.NewSuite(group, xi, l)
+sender, err := ecbbot.NewSender(sessionID, suite, tape, rand.Reader)
+
+// Initialize receiver with choice bits
+choices := make([]byte, xi/8) // xi bits packed into bytes
+rand.Read(choices)
+
+receiver, err := ecbbot.NewReceiver(sessionID, suite, tape, rand.Reader)
+receiver.SetChoices(choices)
+
+// Round 1: Receiver → Sender
+msg1, err := receiver.Round1()
+network.Send(sender, msg1)
+
+err = sender.ProcessRound1(msg1)
+
+// Round 2: Sender → Receiver  
+msg2, err := sender.Round2()
+network.Send(receiver, msg2)
+
+err = receiver.ProcessRound2(msg2)
+
+// Round 3: Receiver → Sender
+msg3, err := receiver.Round3()
+network.Send(sender, msg3)
+
+err = sender.ProcessRound3(msg3)
+
+// Extract outputs
+senderOutput := sender.Output()   // [][2][]Scalar
+receiverOutput := receiver.Output() // [][]Scalar
+
+// Verify correctness
+for i := 0; i < xi; i++ {
+    bit := getBit(choices, i)
+    receivedMsg := receiverOutput.Messages[i]
+    expectedMsg := senderOutput.Messages[i][bit]
+    // receivedMsg should equal expectedMsg
+}
+```
+
+### VSOT (Verifiable Secret Sharing OT)
+
+**Malicious security** protocol from [DKLs18](https://eprint.iacr.org/2018/499):
+
+- **Rounds**: 6
+- **Security**: Malicious (secure against both malicious senders and receivers)
+- **Performance**: Slower than BBOT but provides stronger security
+- **Location**: `pkg/ot/base/vsot`
+
+<Note>
+Location: `pkg/ot/base/vsot`
+
+Paper: "Fast Secure Two-Party ECDSA Signing" (DKLs18, Protocol 7)
+</Note>
+
+#### When to Use VSOT
+
+Use VSOT when:
+- Both parties may be malicious
+- You need a standalone OT (not for OT extension)
+- Security is more critical than performance
+
+## OT Extension
+
+OT extension generates a large number of OTs from a small number of base OTs:
+
+**Efficiency**: Create millions of OTs using only ~128 base OTs
+
+**Mechanism**: Uses base OTs as seeds + symmetric crypto operations
+
+### SoftSpoken OT Extension
+
+Maliciously secure OT extension from [SoftSpokenOT](https://eprint.iacr.org/2022/192):
+
+- **Rounds**: 3 (after base OT setup)
+- **Security**: Malicious
+- **Base OT requirement**: Endemic security (use BBOT)
+- **Performance**: Highly optimized, millions of OTs per second
+- **Location**: `pkg/ot/extension/softspoken`
+
+<Note>
+Location: `pkg/ot/extension/softspoken`
+
+Paper: "SoftSpokenOT" (Roy, 2022)
+</Note>
+
+#### Usage Example
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/ot/base/ecbbot"
+    "github.com/bronlabs/bron-crypto/pkg/ot/extension/softspoken"
+)
+
+// Step 1: Run base OT (reversed roles)
+// For extension, receiver becomes sender and vice versa
+baseOTSender, baseOTReceiver := runBaseBBOT()
+
+// Step 2: Initialize extension
+xi := 1_000_000  // Generate 1 million OTs
+l := 128         // Message length
+
+suite, err := ot.NewDefaultSuite(xi, l)
+
+// Extension sender uses base OT receiver's output as seed
+extSender, err := softspoken.NewSender(
+    sessionID,
+    suite,
+    baseOTReceiver.Output(),
+    tape,
+    rand.Reader,
+)
+
+// Extension receiver uses base OT sender's output as seed
+extReceiver, err := softspoken.NewReceiver(
+    sessionID,
+    suite,
+    baseOTSender.Output(),
+    tape,
+    rand.Reader,
+)
+
+// Step 3: Set choices for the million OTs
+choices := make([]byte, xi/8)
+rand.Read(choices)
+extReceiver.SetChoices(choices)
+
+// Step 4: Run extension protocol (3 rounds)
+runExtensionProtocol(extSender, extReceiver)
+
+// Step 5: Extract outputs
+senderOut := extSender.Output()   // [][2][]byte (1M pairs)
+receiverOut := extReceiver.Output() // [][]byte (1M messages)
+```
+
+## Converting ROT to OT and COT
+
+All protocols in Bron Crypto are implemented as Random OT. Convert to standard OT or Correlated OT as needed:
+
+### ROT → Standard OT
+
+```go
+// Sender encrypts chosen messages
+messages := [][2][]byte{
+    {[]byte("message0"), []byte("message1")},
+    // ... more message pairs
+}
+
+rotOutput := sender.Output() // Random messages from ROT
+
+// Encrypt with one-time pad
+encrypted := make([][2][]byte, len(messages))
+for i, msgPair := range messages {
+    encrypted[i][0] = xor(msgPair[0], rotOutput.Messages[i][0])
+    encrypted[i][1] = xor(msgPair[1], rotOutput.Messages[i][1])
+}
+
+// Send encrypted messages to receiver
+network.Send(receiver, encrypted)
+
+// Receiver decrypts chosen message
+rotReceived := receiver.Output()
+for i := range encrypted {
+    bit := getBit(choices, i)
+    plaintext := xor(encrypted[i][bit], rotReceived.Messages[i])
+    // plaintext == messages[i][bit]
+}
+```
+
+### ROT → Correlated OT
+
+Establish additive shares of `a·x` over a field:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/base/algebra"
+
+// Sender's correlation value
+field := algebra.NewPrimeField(...)
+a := field.RandomNonZero(rand.Reader)
+
+// Convert ROT outputs to field elements
+rotOutput := sender.Output()
+s0 := bytesToFieldElement(rotOutput.Messages[0][0], field)
+s1 := bytesToFieldElement(rotOutput.Messages[0][1], field)
+
+// Sender's share and derandomizing mask
+z_A := s0
+tau := s1.Sub(s0).Add(a)
+
+// Send tau to receiver
+network.Send(receiver, tau)
+
+// Receiver computes their share
+rotReceived := receiver.Output()
+rx := bytesToFieldElement(rotReceived.Messages[0], field)
+x := getBit(choices, 0) // choice bit as field element
+z_B := tau.Mul(field.FromUint64(x)).Sub(rx)
+
+// Verify: z_A + z_B == a·x
+sum := z_A.Add(z_B)
+expected := a.Mul(field.FromUint64(x))
+// sum.Equal(expected) == true
+```
+
+## Suite Configuration
+
+All OT protocols use a `Suite` to configure batch size and message length:
+
+```go
+type Suite interface {
+    Xi() int  // Batch size (number of parallel OTs)
+    L() int   // Message block length
+}
+
+// Create default suite
+xi := 256   // Must be multiple of 128
+l := 128    // Typical: 128 bits
+suite, err := ot.NewDefaultSuite(xi, l)
+```
+
+### Choosing Parameters
+
+| Parameter | Typical Value | Constraints |
+|-----------|--------------|-------------|
+| **xi** | 128-1,000,000 | Multiple of 128 (computational security) |
+| **l** | 128 | Depends on application (e.g., AES key length) |
+
+## Complete Example: OT Extension Pipeline
+
+```go
+package main
+
+import (
+    "crypto/rand"
+    "fmt"
+    
+    "github.com/bronlabs/bron-crypto/pkg/base/algebra"
+    "github.com/bronlabs/bron-crypto/pkg/network"
+    "github.com/bronlabs/bron-crypto/pkg/ot"
+    "github.com/bronlabs/bron-crypto/pkg/ot/base/ecbbot"
+    "github.com/bronlabs/bron-crypto/pkg/ot/extension/softspoken"
+    "github.com/bronlabs/bron-crypto/pkg/transcripts"
+)
+
+func RunOTExtension() error {
+    // Configuration
+    group := algebra.Secp256k1Group()
+    sessionID := network.NewRandomSID()
+    
+    baseXi := 128    // Base OTs (security parameter)
+    extXi := 100_000 // Extended OTs
+    l := 128         // Message length
+    
+    // Phase 1: Base OT (BBOT) with reversed roles
+    baseSuite, _ := ecbbot.NewSuite(group, baseXi, l)
+    baseTape := transcripts.New("BaseOT")
+    
+    // Note: Roles are reversed for extension
+    baseReceiver, _ := ecbbot.NewReceiver(sessionID, baseSuite, baseTape, rand.Reader)
+    baseSender, _ := ecbbot.NewSender(sessionID, baseSuite, baseTape, rand.Reader)
+    
+    // Run base OT protocol
+    baseChoices := make([]byte, baseXi/8)
+    rand.Read(baseChoices)
+    baseReceiver.SetChoices(baseChoices)
+    
+    runBBOTProtocol(baseSender, baseReceiver)
+    
+    // Phase 2: OT Extension (SoftSpoken)
+    extSuite, _ := ot.NewDefaultSuite(extXi, l)
+    extTape := transcripts.New("Extension")
+    
+    // Sender uses base receiver's output
+    extSender, _ := softspoken.NewSender(
+        sessionID,
+        extSuite,
+        baseReceiver.Output(),
+        extTape,
+        rand.Reader,
+    )
+    
+    // Receiver uses base sender's output
+    extReceiver, _ := softspoken.NewReceiver(
+        sessionID,
+        extSuite,
+        baseSender.Output(),
+        extTape,
+        rand.Reader,
+    )
+    
+    // Run extension protocol
+    extChoices := make([]byte, extXi/8)
+    rand.Read(extChoices)
+    extReceiver.SetChoices(extChoices)
+    
+    runSoftSpokenProtocol(extSender, extReceiver)
+    
+    // Phase 3: Use extended OTs
+    senderOutput := extSender.Output()
+    receiverOutput := extReceiver.Output()
+    
+    fmt.Printf("Generated %d OTs from %d base OTs\n", extXi, baseXi)
+    
+    // Verify correctness
+    for i := 0; i < extXi; i++ {
+        bit := getBit(extChoices, i)
+        if !bytesEqual(
+            receiverOutput.Messages[i],
+            senderOutput.Messages[i][bit],
+        ) {
+            return fmt.Errorf("OT %d verification failed", i)
+        }
+    }
+    
+    fmt.Println("All OTs verified successfully!")
+    return nil
+}
+```
+
+## Performance Characteristics
+
+### Base OT (BBOT)
+
+- **Per-OT cost**: ~1 exponentiation (sender) + ~1 exponentiation (receiver)
+- **Batch of 128**: ~10ms on modern hardware
+- **Use case**: Seed for OT extension
+
+### OT Extension (SoftSpoken)
+
+- **Setup cost**: 128 base OTs (~10ms)
+- **Extension cost**: ~1 microsecond per OT
+- **Throughput**: 1M OTs in ~1 second
+- **Memory**: O(xi·l) for output storage
+
+### Comparison Table
+
+| Protocol | OTs | Time | Cost per OT |
+|----------|-----|------|------------|
+| BBOT (base) | 128 | 10ms | 78μs |
+| SoftSpoken | 1M | 1s | 1μs |
+| **Speedup** | **7,812x** | **100x** | **78x** |
+
+## Best Practices
+
+<Check>
+**Recommendations**
+
+1. Use BBOT for OT extension seeds (endemic security is sufficient)
+2. Use SoftSpoken extension for large-scale OT requirements
+3. Batch OTs together for better amortized performance
+4. Reuse base OTs across multiple extension executions when possible
+5. Use unique session IDs and transcripts for each protocol run
+</Check>
+
+<Warning>
+**Security Considerations**
+
+- Never reuse the same base OT outputs for multiple extensions
+- Ensure cryptographically secure randomness (`crypto/rand`)
+- Use authenticated channels to prevent man-in-the-middle attacks
+- Validate all received messages before processing
+</Warning>
+
+## Common Patterns
+
+### Repeated Extension
+
+Reuse base OT setup for multiple extensions:
+
+```go
+// One-time base OT setup
+baseOTOutput := runBaseOT()
+
+// Multiple extensions using same base
+for round := 0; round < numRounds; round++ {
+    // Each extension needs unique session ID
+    sessionID := deriveSessionID(round)
+    
+    extSender, _ := softspoken.NewSender(
+        sessionID,
+        suite,
+        baseOTOutput,
+        tape,
+        rand.Reader,
+    )
+    
+    // Run extension...
+}
+```
+
+### Integration with MPC
+
+Use OT for secure comparisons and multiplications:
+
+```go
+// Beaver triple generation using OT
+func GenerateBeaverTriple(sender, receiver *OTParticipant) (a, b, c Field) {
+    // Use COT to establish shares of a·b
+    rotOutput := runROT(sender, receiver)
+    
+    // Convert to correlated OT
+    aShare, bShare := convertToCOT(rotOutput)
+    
+    // Compute c = a·b
+    cShare := computeProduct(aShare, bShare)
+    
+    return aShare, bShare, cShare
+}
+```
+
+## See Also
+
+- [Secret Sharing](/mpc/secret-sharing) - Complementary MPC primitive
+- [Hashing and Transcripts](/primitives/hashing) - Fiat-Shamir transform for proofs

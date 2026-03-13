@@ -1,0 +1,690 @@
+---
+title: 'Threshold Cryptography'
+description: 'Introduction to threshold cryptography concepts, secret sharing, and multi-party computation primitives'
+---
+
+## What is Threshold Cryptography?
+
+Threshold cryptography enables a group of participants to collectively perform cryptographic operations without any single party having access to the complete secret key. This provides both **security** (no single point of compromise) and **availability** (operations can proceed even if some parties are offline).
+
+<CardGroup cols={2}>
+  <Card title="Distributed Trust" icon="users">
+    Secret keys are split among n parties such that no single party can sign or decrypt alone
+  </Card>
+  <Card title="Threshold Security" icon="shield-halved">
+    Any t-of-n parties can perform cryptographic operations, but t-1 or fewer learn nothing
+  </Card>
+  <Card title="No Single Point of Failure" icon="server">
+    Compromise of fewer than t parties does not compromise the system
+  </Card>
+  <Card title="Standard Compatibility" icon="plug">
+    Threshold signatures are indistinguishable from standard signatures (ECDSA, Schnorr, BLS)
+  </Card>
+</CardGroup>
+
+## Core Concepts
+
+### Secret Sharing
+
+Secret sharing is the foundation of threshold cryptography. A **dealer** splits a secret into shares distributed to participants such that:
+
+1. **Threshold property**: Any authorized subset can reconstruct the secret
+2. **Security**: Unauthorized subsets learn nothing about the secret
+
+<Note>
+  The most common secret sharing scheme is **Shamir's Secret Sharing**, which uses polynomial interpolation. A degree t-1 polynomial is defined such that f(0) = secret, and shares are evaluations f(i) at different points i.
+</Note>
+
+#### Example: 2-of-3 Threshold
+
+```
+Secret: x = 42
+
+Dealer creates polynomial: f(X) = 42 + 5X + 3X²  (random coefficients)
+
+Shares distributed:
+  Party 1: (1, f(1)) = (1, 50)
+  Party 2: (2, f(2)) = (2, 64)
+  Party 3: (3, f(3)) = (3, 84)
+
+Reconstruction:
+  Any 2 parties can interpolate and find f(0) = 42
+  Single party learns nothing (one point doesn't determine a degree-2 polynomial)
+```
+
+#### Bron Crypto Implementation
+
+The library provides flexible secret sharing interfaces:
+
+```go
+// Generic secret sharing scheme
+type SSS[S Share[S], W Secret[W], DO DealerOutput[S], 
+        AC accessstructures.Monotone] interface {
+    Name() Name
+    Deal(secret W, prng io.Reader) (DO, error)
+    DealRandom(prng io.Reader) (DO, W, error)
+    Reconstruct(shares ...S) (secret W, err error)
+    AccessStructure() AC
+}
+```
+
+**Key Features**:
+- **Type-safe**: Generic constraints ensure shares and secrets are correctly typed
+- **Flexible access structures**: Not just threshold—supports general monotone access structures
+- **Verifiable**: VSSS (Verifiable Secret Sharing Scheme) interface enables share verification
+
+<Accordion title="Verifiable Secret Sharing (VSS)">
+  In verifiable secret sharing, the dealer publishes commitments to the polynomial coefficients:
+  
+  ```
+  For polynomial f(X) = a₀ + a₁X + ... + aₜ₋₁Xᵗ⁻¹
+  Commitments: C₀ = g^a₀, C₁ = g^a₁, ..., Cₜ₋₁ = g^aₜ₋₁
+  ```
+  
+  Each participant can verify their share (i, sᵢ) satisfies:
+  ```
+  g^sᵢ = C₀ · C₁^i · C₂^(i²) · ... · Cₜ₋₁^(iᵗ⁻¹)
+  ```
+  
+  This prevents a malicious dealer from distributing inconsistent shares.
+</Accordion>
+
+### Access Structures
+
+An **access structure** defines which sets of parties are authorized to reconstruct the secret.
+
+```go
+// From pkg/mpc/sharing/accessstructures
+package accessstructures
+
+// Monotone access structure (if A is authorized and A ⊆ B, then B is authorized)
+type Monotone interface {
+    IsAuthorized(parties []ID) bool
+}
+
+// Linear access structure (supports share homomorphism)
+type Linear interface {
+    Monotone
+    LagrangeCoefficients(parties []ID) (map[ID]Numeric, error)
+}
+```
+
+**Common Access Structures**:
+
+<Accordion title="Threshold (t-of-n)">
+  ```go
+  // pkg/mpc/sharing/accessstructures/threshold
+  type Threshold struct {
+      T int  // Threshold
+      N int  // Total parties
+  }
+  
+  func (th *Threshold) IsAuthorized(parties []ID) bool {
+      return len(parties) >= th.T
+  }
+  ```
+  
+  Example: 3-of-5 means any 3 out of 5 parties can reconstruct.
+</Accordion>
+
+<Accordion title="Unanimity (n-of-n)">
+  ```go
+  // pkg/mpc/sharing/accessstructures/unanimity
+  type Unanimity struct {
+      N int  // Total parties
+  }
+  
+  func (u *Unanimity) IsAuthorized(parties []ID) bool {
+      return len(parties) == u.N
+  }
+  ```
+  
+  Example: All parties must participate. This is equivalent to additive secret sharing.
+</Accordion>
+
+### Linear Shares and Lagrange Coefficients
+
+A key property of polynomial-based secret sharing is **linearity**:
+
+```
+If shares {s₁, s₂, ..., sₜ} reconstruct secret x, then:
+x = Σᵢ λᵢ · sᵢ
+
+where λᵢ are Lagrange coefficients:
+λᵢ = ∏ⱼ≠ᵢ (0 - j) / (i - j)
+```
+
+This enables **homomorphic operations** on shares without reconstructing the secret:
+
+```go
+// Linear share interface
+type LinearShare[S Share[S], SV any] interface {
+    Share[S]
+    algebra.HomomorphicLike[S, SV]      // Share addition
+    algebra.Actable[S, algebra.Numeric]  // Scalar multiplication
+}
+```
+
+**Applications**:
+- Add two shared secrets without reconstruction
+- Multiply a shared secret by a public constant
+- Convert threshold shares to additive shares using Lagrange coefficients
+
+<Note>
+  **Threshold-to-Additive Conversion**: Many MPC protocols (including threshold ECDSA) require converting threshold shares (Shamir) to additive shares (each party holds aᵢ such that Σaᵢ = secret). This is done by multiplying shares by Lagrange coefficients:
+  
+  ```
+  aᵢ = λᵢ · sᵢ
+  ```
+  
+  Then Σaᵢ = Σ(λᵢ · sᵢ) = secret (by Lagrange interpolation).
+</Note>
+
+## Threshold Signatures
+
+The primary application of threshold cryptography in bron-crypto is **threshold signatures**: enabling n parties with shares of a signing key to collectively sign a message, where any t parties suffice.
+
+### Key Properties
+
+1. **Unforgeability**: Fewer than t parties cannot forge a signature
+2. **Robustness**: Any t parties can produce a valid signature (even if others are unavailable)
+3. **Standard compatibility**: The resulting signature is identical to a standard (non-threshold) signature
+4. **No single point of compromise**: The full signing key never exists on a single device
+
+### Threshold Signature Interface
+
+```go
+// From pkg/mpc/tsig/tsig.go
+
+// Shard represents a threshold signature shard held by a participant
+type Shard[
+    PK signatures.PublicKey[PK],
+    S sharing.Share[S],
+    AC accessstructures.Linear,
+] interface {
+    Share() S                    // Secret share of signing key
+    PublicMaterial[PK, AC]       // Public key and access structure
+    base.Hashable[Shard[PK, S, AC]]
+}
+
+// PublicMaterial is shared among all participants
+type PublicMaterial[
+    PK signatures.PublicKey[PK],
+    AC accessstructures.Linear,
+] interface {
+    PublicKey() PK               // Group public key
+    AccessStructure() AC         // Who can sign
+}
+```
+
+### Supported Protocols
+
+Bron Crypto implements state-of-the-art threshold signature protocols:
+
+<Accordion title="Threshold Schnorr (Lindell22)">
+  **Protocol**: Lindell 2022 ([eprint.iacr.org/2022/374](https://eprint.iacr.org/2022/374))
+  
+  **Location**: `pkg/mpc/tsig/tschnorr/lindell22/`
+  
+  **Properties**:
+  - Simple and efficient
+  - Compatible with Bitcoin Taproot (BIP-340)
+  - Honest-majority security (can tolerate t-1 corruptions in t-of-n)
+  
+  **Protocol Overview**:
+  1. **Key Generation**: Distributed generation of x = Σxᵢ, public key P = g^x
+  2. **Signing**: Each party generates nonce share rᵢ, computes challenge and partial signature
+  3. **Aggregation**: Partial signatures combine to form standard Schnorr signature (R, s)
+  
+  **Use Cases**: Bitcoin, Ethereum (BLS-free), any Schnorr-compatible system
+</Accordion>
+
+<Accordion title="Threshold ECDSA (DKLs23)">
+  **Protocol**: DKLs 2023 ([eprint.iacr.org/2023/765](https://eprint.iacr.org/2023/765))
+  
+  **Location**: `pkg/mpc/tsig/tecdsa/dkls23/`
+  
+  **Properties**:
+  - State-of-the-art efficiency for ECDSA
+  - Active security (protects against malicious participants)
+  - Uses OT (Oblivious Transfer) extensions and additively homomorphic encryption
+  
+  **Three Variants**:
+  - `sign_softspoken/`: Uses OT extensions (most efficient, requires preprocessing)
+  - `sign_bbot/`: No OT extensions (simpler, slightly less efficient)
+  - `sign/`: Generates base OT during signing (no preprocessing)
+  
+  **Protocol Overview**:
+  1. **Key Generation**: Generate Paillier keys, share ECDSA key using VSS
+  2. **Preprocessing** (optional): Generate OT base correlations
+  3. **Signing**: 
+     - Generate multiplicative shares of nonce k
+     - Use Paillier and OT for secure multiplication
+     - Compute ECDSA signature components (r, s)
+  4. **Aggregation**: Combine partial signatures
+  
+  **Use Cases**: Bitcoin, Ethereum EOAs, any ECDSA-based system
+</Accordion>
+
+<Accordion title="Threshold ECDSA (Lindell17)">
+  **Protocol**: Lindell 2017 ([eprint.iacr.org/2017/552](https://eprint.iacr.org/2017/552))
+  
+  **Location**: `pkg/mpc/tsig/tecdsa/lindell17/`
+  
+  **Properties**:
+  - Alternative threshold ECDSA protocol
+  - No OT extensions required (simpler cryptographic assumptions)
+  - More rounds than DKLs23 but simpler construction
+  
+  **Use Cases**: Situations where DKLs23 assumptions are undesirable, or simpler implementation is preferred
+</Accordion>
+
+<Accordion title="Threshold BLS (Boldyreva02)">
+  **Protocol**: Boldyreva 2002 ([Springer link](https://link.springer.com/chapter/10.1007/3-540-36288-6_3))
+  
+  **Location**: `pkg/mpc/tsig/tbls/boldyreva02/`
+  
+  **Properties**:
+  - Extremely simple and efficient
+  - Signature aggregation (combine multiple signatures into one)
+  - Based on bilinear pairings (BLS12-381 curve)
+  - Offers some post-quantum security properties
+  
+  **Protocol Overview**:
+  1. **Key Generation**: Share secret key x using Shamir's scheme, compute P = g^x
+  2. **Signing**: Each party computes partial signature σᵢ = H(m)^(xᵢ)
+  3. **Aggregation**: Combine using Lagrange coefficients: σ = ∏σᵢ^λᵢ
+  4. **Verification**: Standard BLS verification: e(σ, g) = e(H(m), P)
+  
+  **Use Cases**: Ethereum consensus (Beacon Chain), blockchains requiring signature aggregation
+</Accordion>
+
+### Signing Flow Example
+
+Here's a simplified threshold ECDSA signing flow:
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/dkls23"
+    "github.com/bronlabs/bron-crypto/pkg/signatures/ecdsa"
+)
+
+// Each party holds a shard
+type Party struct {
+    id    ID
+    shard *dkls23.Shard
+}
+
+// Signing protocol (simplified)
+func (p *Party) Sign(message []byte, session SessionID) (*PartialSignature, error) {
+    // 1. Each party generates nonce share
+    nonceShare := generateNonceShare(p.shard, session)
+    
+    // 2. Exchange nonce commitments (broadcast)
+    commitments := broadcastCommitments(nonceShare)
+    
+    // 3. Open commitments (broadcast)
+    nonces := broadcastNonces(nonceShare)
+    
+    // 4. Compute partial signature using:
+    //    - Own share of signing key
+    //    - Combined nonce (via MPC)
+    //    - Message hash
+    //    - Zero-knowledge proofs for correctness
+    partialSig := computePartialSignature(
+        p.shard.Share(),
+        nonces,
+        message,
+    )
+    
+    return partialSig, nil
+}
+
+// Aggregation (any party can do this)
+func AggregateSignature(
+    publicKey *ecdsa.PublicKey,
+    message []byte,
+    partialSigs []*PartialSignature,
+) (*ecdsa.Signature, error) {
+    // Verify threshold is met
+    if len(partialSigs) < threshold {
+        return nil, ErrInsufficientShares
+    }
+    
+    // Combine partial signatures
+    signature := dkls23.Aggregate(
+        suite,
+        publicKey,
+        message,
+        partialSigs...,
+    )
+    
+    // Result is a standard ECDSA signature!
+    return signature, nil
+}
+```
+
+<Warning>
+  **Important**: This is a simplified illustration. Real threshold signing protocols involve:
+  - Multiple rounds of interaction
+  - Zero-knowledge proofs of correctness
+  - Secure channels or broadcast primitives
+  - Session management and replay protection
+  - Participant authentication
+  
+  See the full implementation in `pkg/mpc/tsig` and the academic papers for complete protocol details.
+</Warning>
+
+## Distributed Key Generation (DKG)
+
+Creating threshold key shares requires **Distributed Key Generation**—a protocol where parties collectively generate a shared keypair without any party learning the full private key.
+
+### DKG Properties
+
+1. **No trusted dealer**: Parties generate shares without a central authority
+2. **Unpredictability**: No party (or coalition below threshold) can bias the resulting key
+3. **Verifiability**: Parties can verify their shares are consistent
+4. **Privacy**: Fewer than threshold parties learn nothing about the private key
+
+### DKG Protocol Flow
+
+```
+1. Commitment Phase:
+   Each party generates a random polynomial and commits to coefficients
+   
+2. Share Distribution:
+   Each party sends encrypted shares to other parties
+   
+3. Verification Phase:
+   Each party verifies received shares against commitments
+   Parties broadcast complaints if shares are invalid
+   
+4. Key Derivation:
+   Parties combine verified shares to compute:
+   - Own private key share: xᵢ = Σⱼ fⱼ(i)
+   - Group public key: P = g^x where x = Σⱼ fⱼ(0)
+```
+
+**Bron Crypto Support**: `pkg/mpc/dkg` provides DKG implementations for threshold signature schemes.
+
+<Note>
+  **Resharing**: After DKG, parties can **refresh** their shares (change the shares without changing the key) or **reshare** to a different threshold or participant set. This is provided by `pkg/mpc/refresh`.
+</Note>
+
+## Multi-Party Computation Primitives
+
+Threshold signatures rely on lower-level MPC primitives:
+
+### Oblivious Transfer (OT)
+
+**Purpose**: Enable a sender to transfer one of many messages to a receiver, without learning which message was received.
+
+```
+Sender has: (m₀, m₁)
+Receiver has: choice bit b ∈ {0, 1}
+
+Protocol result:
+  - Receiver learns: mᵦ
+  - Sender learns: nothing about b
+  - Receiver learns: nothing about m₁₋ᵦ
+```
+
+**Location**: `pkg/ot/`
+- `pkg/ot/base`: Base OT protocols
+- `pkg/ot/extension`: OT extension (amortize cost of many OTs)
+
+**Use Case**: DKLs23 uses OT for secure multiplication in threshold ECDSA signing.
+
+### Random OLE (Oblivious Linear Evaluation)
+
+**Purpose**: Generate correlated randomness for MPC protocols.
+
+```
+Parties obtain:
+  Party A: (a, b, c)
+  Party B: (x, y)
+
+Such that: c = a·x + b (but neither party learns all values)
+```
+
+**Location**: `pkg/mpc/rvole`
+
+**Use Case**: Efficient secure multiplication and zero-knowledge proofs.
+
+### Zero-Sharing
+
+**Purpose**: Generate shares of zero for masking and zero-knowledge proofs.
+
+```
+Parties generate: z₁, z₂, ..., zₙ
+Such that: Σzᵢ = 0 (but no party can predict others' shares)
+```
+
+**Location**: `pkg/mpc/zero`
+
+**Use Case**: Privacy-preserving computation and proof systems.
+
+## Security in Threshold Protocols
+
+### Adversary Models
+
+<CardGroup cols={2}>
+  <Card title="Passive (Semi-Honest)" icon="eye">
+    Adversary follows the protocol but tries to learn extra information from messages received
+  </Card>
+  <Card title="Active (Malicious)" icon="user-secret">
+    Adversary can deviate arbitrarily from the protocol to compromise security
+  </Card>
+</CardGroup>
+
+Bron Crypto's threshold signatures provide **active security**—they protect against malicious participants who deviate from the protocol.
+
+### Security Techniques
+
+<Accordion title="Zero-Knowledge Proofs">
+  Parties prove correctness of their computations without revealing secrets:
+  
+  ```go
+  // Example: Prove knowledge of discrete log
+  type SchnorrProof struct {
+      Commitment Point  // A = g^r
+      Response   Scalar // z = r + c·x
+  }
+  
+  // Verifier checks: g^z = A·P^c (where P = g^x)
+  // This proves knowledge of x without revealing it
+  ```
+  
+  **Used in**: All threshold signature protocols to ensure parties use correct key shares.
+</Accordion>
+
+<Accordion title="Verifiable Secret Sharing">
+  Commitments to secret shares enable verification:
+  
+  ```go
+  // Feldman VSS commitments
+  type FeldmanCommitments []Point  // [g^a₀, g^a₁, ..., g^aₜ₋₁]
+  
+  func (f FeldmanCommitments) Verify(id ID, share Scalar) bool {
+      // Check: g^share = ∏ⱼ commitments[j]^(id^j)
+      lhs := g.ScalarMult(share)
+      rhs := computeVerificationValue(id, f)
+      return lhs.Equal(rhs)
+  }
+  ```
+  
+  **Used in**: DKG and any protocol distributing secret shares.
+</Accordion>
+
+<Accordion title="Range Proofs">
+  Prove values lie in a specific range without revealing the exact value:
+  
+  ```
+  Prove: v ∈ [0, 2^n - 1]
+  Without revealing: v
+  ```
+  
+  **Used in**: Threshold ECDSA to prove nonce shares are in the correct range.
+</Accordion>
+
+<Accordion title="Commitment Schemes">
+  Commit to a value (bind to it) without revealing it (hide it):
+  
+  ```go
+  // Pedersen commitment: C = g^v · h^r
+  commitment := g.ScalarMult(value).Add(h.ScalarMult(randomness))
+  
+  // Later, open by revealing (v, r)
+  ```
+  
+  **Used in**: Nonce generation in threshold signatures (commit-then-open pattern).
+</Accordion>
+
+### Threshold vs. Quorum
+
+<Note>
+  **Terminology**:
+  - **Threshold t**: Minimum parties needed for signing
+  - **Quorum**: Often used interchangeably with threshold
+  - **n-of-n**: All parties must participate (unanimity)
+  - **t-of-n**: Any t parties suffice
+  
+  Common configurations:
+  - 2-of-3: Small group with fault tolerance
+  - 3-of-5: Medium group with 40% fault tolerance
+  - 11-of-16: Large group (Byzantine fault tolerance: t > 2n/3)
+</Note>
+
+## Practical Considerations
+
+### Choosing a Threshold
+
+Threshold selection depends on security and availability requirements:
+
+| Threshold | Security Level | Availability | Use Case |
+|-----------|----------------|--------------|----------|
+| 2-of-2 | High | Low | Two co-signers (both required) |
+| 2-of-3 | Medium | High | Personal wallet (device + backup) |
+| 3-of-5 | Medium-High | Very High | Corporate multi-sig |
+| 5-of-7 | High | Very High | Institutional custody |
+| 11-of-16 | Very High | High | Blockchain validator set |
+
+**Rule of Thumb**: Threshold should be > n/2 for Byzantine fault tolerance (prevents two disjoint groups from signing).
+
+### Performance Characteristics
+
+**Threshold BLS (Boldyreva02)**:
+- **Rounds**: 2 (commitment, opening)
+- **Communication**: O(n²) (broadcast)
+- **Computation**: Fast (pairing-based)
+- **Best for**: High-throughput systems, signature aggregation
+
+**Threshold Schnorr (Lindell22)**:
+- **Rounds**: 3-4
+- **Communication**: O(n²)
+- **Computation**: Very fast (discrete log)
+- **Best for**: Bitcoin Taproot, low-latency signing
+
+**Threshold ECDSA (DKLs23)**:
+- **Rounds**: 5-7 (depending on variant)
+- **Communication**: O(n²) with expensive zero-knowledge proofs
+- **Computation**: Moderate (Paillier + OT)
+- **Best for**: ECDSA compatibility (Bitcoin, Ethereum)
+
+**Threshold ECDSA (Lindell17)**:
+- **Rounds**: 8-9
+- **Communication**: O(n²)
+- **Computation**: Moderate
+- **Best for**: Simpler cryptographic assumptions than DKLs23
+
+### Stateless Protocol Design
+
+<Warning>
+  **Critical Design Choice**: Bron Crypto threshold signatures are **stateless**. The library provides cryptographic operations but not:
+  
+  - Network transport layer
+  - Session management
+  - Participant discovery
+  - Broadcast channel implementation
+  - State persistence
+  
+  Applications must implement these layers.
+</Warning>
+
+**Rationale**: Different applications have different requirements:
+- Cloud-based HSMs vs. hardware wallets
+- Synchronous vs. asynchronous communication
+- LAN vs. WAN deployment
+- Trusted vs. untrusted network
+
+Providing cryptographic primitives without opinionated networking enables maximum flexibility.
+
+## Advanced Topics
+
+### Threshold Key Refresh
+
+Periodically refreshing key shares without changing the public key:
+
+```
+Old shares: {s₁⁽⁰⁾, s₂⁽⁰⁾, ..., sₙ⁽⁰⁾} → secret x
+New shares: {s₁⁽¹⁾, s₂⁽¹⁾, ..., sₙ⁽¹⁾} → same secret x
+
+But: knowing old shares reveals nothing about new shares
+```
+
+**Use Case**: Proactive security (even if an attacker compromises some parties today, refreshing shares invalidates stolen shares).
+
+**Location**: `pkg/mpc/refresh`
+
+### Threshold Key Recovery
+
+Recover a party's share if they lose their device:
+
+```
+Party i lost their share sᵢ
+Other parties collaboratively reconstruct sᵢ (if i is authenticated)
+```
+
+**Location**: `pkg/mpc/recovery`
+
+<Warning>
+  Recovery must be carefully designed to prevent attackers from impersonating parties and obtaining shares. Typically requires out-of-band authentication.
+</Warning>
+
+### General Access Structures
+
+Beyond threshold (t-of-n), the library supports complex access structures:
+
+```go
+// Example: (Alice AND Bob) OR (Charlie AND David AND Eve)
+type CustomAccessStructure struct {
+    authorizedSets [][]ID
+}
+
+func (c *CustomAccessStructure) IsAuthorized(parties []ID) bool {
+    for _, authorized := range c.authorizedSets {
+        if isSubset(authorized, parties) {
+            return true
+        }
+    }
+    return false
+}
+```
+
+**Use Case**: Corporate governance (CFO + CTO, or board quorum), complex multi-sig policies.
+
+## Summary
+
+Threshold cryptography enables **distributed trust** by splitting cryptographic keys among multiple parties. Bron Crypto provides:
+
+✅ **State-of-the-art protocols**: DKLs23, Lindell22, Boldyreva02  
+✅ **Flexible secret sharing**: Threshold, unanimity, custom access structures  
+✅ **Production-ready**: Audited by Trail of Bits  
+✅ **Type-safe abstractions**: Generic interfaces for protocol-agnostic code  
+✅ **MPC primitives**: OT, RVOLE, zero-sharing for building custom protocols  
+
+For implementation details, see:
+- [Architecture Overview](/concepts/architecture) for package structure
+- [Security Model](/concepts/security-model) for threat model and audit status
+- [MPC API Reference](/api/mpc/tsig) for complete API documentation
+- [Threshold Signatures](/threshold-signatures/overview) for protocol details

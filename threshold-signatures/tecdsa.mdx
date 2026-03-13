@@ -1,0 +1,581 @@
+---
+title: 'Threshold ECDSA'
+description: 'DKLs23 and Lindell17 threshold ECDSA protocols'
+icon: 'ellipsis'
+---
+
+## Overview
+
+Bron Crypto provides two threshold ECDSA protocols optimized for different use cases:
+
+- **DKLs23**: Modern protocol with multiple OT strategies (5 rounds)
+- **Lindell17**: Two-party protocol using Paillier encryption (7 rounds)
+
+Both protocols produce standard ECDSA signatures compatible with secp256k1 (Bitcoin/Ethereum) and secp256r1 (NIST P-256).
+
+## Protocol Selection
+
+<CardGroup cols={2}>
+  <Card title="DKLs23" icon="forward">
+    **Use when:**
+    - You need n-of-n or flexible threshold
+    - Performance is critical
+    - You want to avoid Paillier's computational overhead
+    
+    **Reference**: [The Simplest Protocol for Oblivious Transfer](https://eprint.iacr.org/2023/765)
+  </Card>
+  
+  <Card title="Lindell17" icon="user-group">
+    **Use when:**
+    - You need exactly 2-of-2 signatures
+    - You want a battle-tested protocol
+    - Paillier-based security assumptions are acceptable
+    
+    **Reference**: [Fast Secure Two-Party ECDSA Signing](https://eprint.iacr.org/2017/552)
+  </Card>
+</CardGroup>
+
+---
+
+## DKLs23 Protocol
+
+### Features
+
+- **5 communication rounds** (interactive signing)
+- **Three OT variants** with different performance trade-offs
+- **n-of-n threshold** (all parties must participate)
+- **No Paillier encryption** (uses OT extensions instead)
+
+### OT Variants
+
+DKLs23 offers three signing implementations:
+
+<Tabs>
+  <Tab title="SoftSpoken (Recommended)">
+    Uses OT extensions compatible with the DKLs23 paper.
+    
+    ```go
+    import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/dkls23/signing/interactive/sign_softspoken"
+    ```
+    
+    **Performance**: Best for multiple signatures with the same key  
+    **Setup**: Requires pre-computed OT seeds
+  </Tab>
+  
+  <Tab title="BBOT">
+    Uses base OT without extensions ("Batched Base OT").
+    
+    ```go
+    import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/dkls23/signing/interactive/sign_bbot"
+    ```
+    
+    **Performance**: Good for one-time signatures  
+    **Setup**: No pre-computation required
+  </Tab>
+  
+  <Tab title="Standard">
+    Generates base OT during signing.
+    
+    ```go
+    import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/dkls23/signing/interactive/sign"
+    ```
+    
+    **Performance**: Moderate  
+    **Setup**: Self-contained (generates OT on-the-fly)
+  </Tab>
+</Tabs>
+
+### Shard Structure
+
+```go
+type Shard[P curves.Point[P, B, S], B, S algebra.PrimeFieldElement] struct {
+    *tecdsa.Shard[P, B, S]  // Base shard with secret share
+    AuxiliaryInfo           // OT sender/receiver seeds
+}
+
+type AuxiliaryInfo struct {
+    otSenderSeeds   map[sharing.ID]*vsot.SenderOutput
+    otReceiverSeeds map[sharing.ID]*vsot.ReceiverOutput
+}
+```
+
+<ParamField path="Shard" type="*tecdsa.Shard" required>
+  Contains the secret share, public key, and access structure
+</ParamField>
+<ParamField path="AuxiliaryInfo" type="struct" required>
+  OT seeds for each pair of parties (generated during DKG or setup)
+</ParamField>
+
+### Key Generation
+
+#### Using DKG (Recommended)
+
+```go
+import (
+    "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/dkls23/keygen/dkg"
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/k256"
+    "github.com/bronlabs/bron-crypto/pkg/signatures/ecdsa"
+)
+
+// Setup
+suite := ecdsa.NewSuite(k256.NewSuite())
+ctx := session.NewContext(sessionID, partyID, allParties, transcript)
+
+// Create DKG participant
+participant, err := dkg.NewParticipant(
+    ctx,
+    suite,
+    threshold,  // For DKLs23, typically n (unanimity)
+    prng,
+)
+
+// Run DKG rounds (implementation-specific)
+shard, err := runDKGProtocol(participant)
+```
+
+#### Using Trusted Dealer
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/dkls23/keygen/trusted_dealer"
+
+shards, err := trusted_dealer.TrustedDealerKeygen(
+    suite,
+    threshold,
+    n,          // Number of parties
+    prng,
+)
+if err != nil {
+    return err
+}
+
+// Distribute shards[i] to party i
+```
+
+### Signing Protocol
+
+<Steps>
+  <Step title="Create Cosigner">
+    ```go
+    import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/dkls23/signing/interactive/sign_softspoken"
+    
+    ctx := session.NewContext(sessionID, partyID, quorum, transcript)
+    
+    cosigner, err := sign_softspoken.NewCosigner(
+        ctx,
+        suite,
+        shard,
+        prng,
+    )
+    if err != nil {
+        return err
+    }
+    ```
+  </Step>
+  
+  <Step title="Execute 5 Rounds">
+    ```go
+    // Round 1: Initial commitments
+    round1Msgs, err := cosigner.Round1()
+    broadcastMessages(round1Msgs)
+    
+    // Round 2: OT setup
+    round1Received := collectMessages(1)
+    round2Msgs, err := cosigner.Round2(round1Received)
+    broadcastMessages(round2Msgs)
+    
+    // Round 3: Multiplicative shares
+    round2Received := collectMessages(2)
+    round3Msgs, err := cosigner.Round3(round2Received)
+    broadcastMessages(round3Msgs)
+    
+    // Round 4: Message-dependent computation
+    round3Received := collectMessages(3)
+    round4Msgs, err := cosigner.Round4(round3Received, message)
+    broadcastMessages(round4Msgs)
+    
+    // Round 5: Partial signatures
+    round4Received := collectMessages(4)
+    partialSig, err := cosigner.Round5(round4Received)
+    broadcastMessages(partialSig)
+    ```
+  </Step>
+  
+  <Step title="Aggregate Signatures">
+    ```go
+    import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/dkls23"
+    
+    partialSigs := collectPartialSignatures()
+    
+    signature, err := dkls23.Aggregate(
+        suite,
+        shard.PublicKey(),
+        message,
+        partialSigs...,
+    )
+    if err != nil {
+        return err
+    }
+    
+    // Signature is automatically normalized to low-s form
+    // and includes recovery ID
+    ```
+  </Step>
+</Steps>
+
+### Partial Signature
+
+```go
+type PartialSignature[P, B, S] struct {
+    r P  // Nonce commitment point
+    u S  // Share of 1/k
+    w S  // Share of s = k⁻¹(m + rx)
+}
+```
+
+The aggregator computes: `s = (Σwᵢ) / (Σuᵢ)`
+
+### Complete Example
+
+```go
+package main
+
+import (
+    "crypto/rand"
+    "github.com/bronlabs/bron-crypto/pkg/base/curves/k256"
+    "github.com/bronlabs/bron-crypto/pkg/signatures/ecdsa"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/session"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/dkls23"
+    "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/dkls23/signing/interactive/sign_softspoken"
+)
+
+func signWithDKLs23(shard *dkls23.Shard, message []byte) (*ecdsa.Signature, error) {
+    suite := ecdsa.NewSuite(k256.NewSuite())
+    sessionID := generateSessionID()
+    quorum := getAllParties()  // DKLs23 requires all parties
+    
+    ctx := session.NewContext(sessionID, shard.Share().ID(), quorum, transcript)
+    
+    cosigner, err := sign_softspoken.NewCosigner(ctx, suite, shard, rand.Reader)
+    if err != nil {
+        return nil, err
+    }
+    
+    // Execute 5 rounds
+    r1, _ := cosigner.Round1()
+    broadcastAndCollect(r1)
+    
+    r2, _ := cosigner.Round2(collectRound1())
+    broadcastAndCollect(r2)
+    
+    r3, _ := cosigner.Round3(collectRound2())
+    broadcastAndCollect(r3)
+    
+    r4, _ := cosigner.Round4(collectRound3(), message)
+    broadcastAndCollect(r4)
+    
+    partialSig, _ := cosigner.Round5(collectRound4())
+    broadcastAndCollect(partialSig)
+    
+    // Aggregate
+    allPartialSigs := collectAllPartialSignatures()
+    return dkls23.Aggregate(suite, shard.PublicKey(), message, allPartialSigs...)
+}
+```
+
+---
+
+## Lindell17 Protocol
+
+### Features
+
+- **2-of-2 threshold** (exactly two parties)
+- **7 communication rounds**
+- **Paillier encryption** for MPC operations
+- **Well-studied protocol** with extensive analysis
+
+### Shard Structure
+
+```go
+type Shard[P curves.Point[P, B, S], B, S algebra.PrimeFieldElement] struct {
+    *tecdsa.Shard[P, B, S]
+    AuxiliaryInfo
+}
+
+type AuxiliaryInfo struct {
+    paillierPrivateKey *paillier.PrivateKey
+    paillierPublicKeys map[sharing.ID]*paillier.PublicKey
+    encryptedShares    map[sharing.ID]*paillier.Ciphertext
+}
+```
+
+<ParamField path="paillierPrivateKey" type="*paillier.PrivateKey" required>
+  Party's Paillier private key for homomorphic encryption
+</ParamField>
+<ParamField path="paillierPublicKeys" type="map" required>
+  Public keys of all parties
+</ParamField>
+<ParamField path="encryptedShares" type="map" required>
+  Encrypted secret shares under each party's public key
+</ParamField>
+
+### Key Generation
+
+#### Using DKG
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/lindell17/keygen/dkg"
+
+ctx := session.NewContext(sessionID, partyID, bothParties, transcript)
+
+participant, err := dkg.NewParticipant(
+    ctx,
+    suite,
+    2,  // Lindell17 is always 2-of-2
+    prng,
+)
+
+shard, err := runLindell17DKG(participant)
+```
+
+#### Using Trusted Dealer
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/lindell17/keygen/trusted_dealer"
+
+shards, err := trusted_dealer.TrustedDealerKeygen(
+    suite,
+    2,  // Always 2 parties
+    prng,
+)
+```
+
+### Signing Protocol
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/lindell17/signing"
+
+// Create cosigner
+ctx := session.NewContext(sessionID, partyID, bothParties, transcript)
+cosigner, err := signing.NewCosigner(ctx, suite, shard, prng)
+
+// Execute 7 rounds
+for round := 1; round <= 7; round++ {
+    switch round {
+    case 1:
+        msgs, _ := cosigner.Round1()
+        broadcastAndCollect(msgs)
+    case 2:
+        msgs, _ := cosigner.Round2(collectMessages(1))
+        broadcastAndCollect(msgs)
+    // ... continue for rounds 3-7
+    case 7:
+        partialSig, _ := cosigner.Round7(collectMessages(6), message)
+        broadcastAndCollect(partialSig)
+    }
+}
+
+// Aggregate (one party decrypts)
+partialSigs := collectPartialSignatures()
+signature, err := aggregateAndDecrypt(suite, shard, message, partialSigs)
+```
+
+### Partial Signature
+
+```go
+type PartialSignature struct {
+    C3 *paillier.Ciphertext  // Encrypted partial signature
+}
+```
+
+The final signature is decrypted by combining encrypted partial signatures using Paillier's homomorphic properties.
+
+---
+
+## Protocol Comparison
+
+### Performance
+
+| Metric | DKLs23 (SoftSpoken) | DKLs23 (BBOT) | Lindell17 |
+|--------|---------------------|---------------|------------|
+| **Rounds** | 5 | 5 | 7 |
+| **Signing Time** | ~50ms | ~80ms | ~200ms |
+| **Setup Time** | DKG: ~300ms | None | DKG: ~500ms |
+| **Parties** | n-of-n | n-of-n | 2-of-2 |
+| **Bandwidth** | Moderate | Low | High (Paillier) |
+
+<Note>
+  Timings are approximate and depend on network latency, hardware, and curve choice.
+</Note>
+
+### Security Assumptions
+
+<Tabs>
+  <Tab title="DKLs23">
+    - **DDH assumption** (Decisional Diffie-Hellman)
+    - **ROM** (Random Oracle Model)
+    - **OT security** (oblivious transfer)
+    
+    No reliance on Paillier or factoring assumptions.
+  </Tab>
+  
+  <Tab title="Lindell17">
+    - **DCR assumption** (Decisional Composite Residuosity)
+    - **ROM** (Random Oracle Model)
+    - **DDH assumption**
+    - **Paillier security**
+    
+    Additional computational overhead from Paillier operations.
+  </Tab>
+</Tabs>
+
+## Signature Compatibility
+
+Both protocols produce standard ECDSA signatures:
+
+```go
+type Signature[S algebra.PrimeFieldElement[S]] struct {
+    R S              // x-coordinate of nonce point
+    S S              // Signature scalar
+    V *RecoveryID    // Optional recovery ID (0, 1, 2, or 3)
+}
+```
+
+### Normalization
+
+Signatures are automatically normalized to **low-s form** (required by Bitcoin/Ethereum):
+
+```go
+func (sig *Signature) Normalise() {
+    if sig.S > (curve.Order() / 2) {
+        sig.S = curve.Order() - sig.S
+        sig.V ^= 1  // Flip recovery ID
+    }
+}
+```
+
+### Recovery ID
+
+Both protocols compute the recovery ID for public key recovery:
+
+```go
+func ComputeRecoveryID(r Point) (RecoveryID, error) {
+    v := 0
+    if r.Y().IsOdd() {
+        v |= 1
+    }
+    if r.X() >= curve.Order() {
+        v |= 2
+    }
+    return RecoveryID(v), nil
+}
+```
+
+## Supported Curves
+
+<Tabs>
+  <Tab title="secp256k1">
+    Bitcoin and Ethereum curve.
+    
+    ```go
+    import "github.com/bronlabs/bron-crypto/pkg/base/curves/k256"
+    
+    suite := ecdsa.NewSuite(k256.NewSuite())
+    ```
+  </Tab>
+  
+  <Tab title="secp256r1 (P-256)">
+    NIST P-256 curve.
+    
+    ```go
+    import "github.com/bronlabs/bron-crypto/pkg/base/curves/p256"
+    
+    suite := ecdsa.NewSuite(p256.NewSuite())
+    ```
+  </Tab>
+</Tabs>
+
+## Error Handling
+
+### Common Errors
+
+```go
+var (
+    ErrNil        = errs.New("nil argument")
+    ErrValidation = errs.New("validation failed")
+    ErrFailed     = errs.New("operation failed")
+)
+```
+
+### Identifiable Abort
+
+When signature aggregation fails, check for malicious parties:
+
+```go
+signature, err := dkls23.Aggregate(suite, publicKey, message, partialSigs...)
+if err != nil {
+    // Signature verification failed
+    // In DKLs23, this indicates an invalid partial signature
+    // Check individual partial signatures for debugging
+    return err
+}
+```
+
+## Best Practices
+
+<Warning>
+  **Never reuse session IDs**. Each signing session must have a unique session ID to prevent replay attacks and ensure security.
+</Warning>
+
+### Session ID Generation
+
+```go
+import "crypto/rand"
+
+func generateSessionID() network.SID {
+    var sid [32]byte
+    rand.Read(sid[:])
+    return sid
+}
+```
+
+### Transcript Management
+
+Use consistent transcript construction across all parties:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/transcripts"
+
+// Create transcript with domain separation
+transcript := transcripts.NewTranscript()
+transcript.AppendDomainSeparator("MyApp-ECDSA-Signing-v1")
+
+ctx := session.NewContext(sessionID, partyID, quorum, transcript)
+```
+
+### Quorum Validation
+
+Always verify the quorum is authorized:
+
+```go
+if !shard.AccessStructure().IsQualified(quorum.List()...) {
+    return errors.New("quorum is not authorized")
+}
+```
+
+## API Reference
+
+<CardGroup cols={2}>
+  <Card title="DKLs23 API" icon="code" href="https://pkg.go.dev/github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/dkls23">
+    Complete DKLs23 API documentation
+  </Card>
+  <Card title="Lindell17 API" icon="code" href="https://pkg.go.dev/github.com/bronlabs/bron-crypto/pkg/mpc/tsig/tecdsa/lindell17">
+    Complete Lindell17 API documentation
+  </Card>
+</CardGroup>
+
+## Related Resources
+
+- [Threshold Signatures Overview](/threshold-signatures/overview)
+- [Signatures API](/api/signatures)
+- [Encryption API](/api/encryption)
+- [Oblivious Transfer](/mpc/oblivious-transfer)

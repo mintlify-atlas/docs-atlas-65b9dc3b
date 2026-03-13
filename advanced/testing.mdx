@@ -1,0 +1,523 @@
+---
+title: "Testing Practices"
+description: "Testing methodologies, test types, and best practices for Bron Crypto"
+---
+
+## Overview
+
+Bron Crypto employs comprehensive testing practices including unit tests, property-based tests, smoke tests, and benchmarks to ensure correctness and reliability.
+
+## Test Types
+
+The library uses multiple testing strategies to validate cryptographic implementations:
+
+<CardGroup cols={3}>
+  <Card title="Unit Tests" icon="flask">
+    Functional correctness with specific test cases
+  </Card>
+  <Card title="Property Tests" icon="wand-magic-sparkles">
+    Randomized invariants using `pgregory.net/rapid`
+  </Card>
+  <Card title="Benchmarks" icon="gauge-high">
+    Performance testing and regression detection
+  </Card>
+</CardGroup>
+
+### Unit Tests
+
+Unit tests verify functional correctness with specific inputs and expected outputs:
+
+```go
+func Test_HappyPath(t *testing.T) {
+    t.Parallel()
+    prng := pcg.NewRandomised()
+    curve := k256.NewCurve()
+    hashFunc := sha256.New
+    suite, err := ecdsa.NewSuite(curve, hashFunc)
+    require.NoError(t, err)
+    
+    // Test sign and verify flow
+    skValue, err := k256.NewScalarField().Random(prng)
+    require.NoError(t, err)
+    pkValue := k256.NewCurve().ScalarBaseMul(skValue)
+    
+    pk, err := ecdsa.NewPublicKey(pkValue)
+    require.NoError(t, err)
+    sk, err := ecdsa.NewPrivateKey(skValue, pk)
+    require.NoError(t, err)
+    
+    scheme, err := ecdsa.NewScheme(suite, prng)
+    require.NoError(t, err)
+    signer, err := scheme.Signer(sk)
+    require.NoError(t, err)
+    
+    signature, err := signer.Sign(message[:])
+    require.NoError(t, err)
+    
+    verifier, err := scheme.Verifier()
+    require.NoError(t, err)
+    err = verifier.Verify(signature, pk, message[:])
+    require.NoError(t, err)
+}
+```
+
+**Naming convention**: `*_test.go`
+
+<Tip>
+  Use `t.Parallel()` for tests that can run concurrently to speed up test execution.
+</Tip>
+
+### Property-Based Tests
+
+Property tests verify invariants hold across a wide range of randomly generated inputs:
+
+```go
+import "pgregory.net/rapid"
+
+func TestRandomNonIdentity_Property(t *testing.T) {
+    t.Parallel()
+    curve := k256.NewCurve()
+    prng := pcg.NewRandomised()
+    
+    rapid.Check(t, func(t *rapid.T) {
+        result, err := algebrautils.RandomNonIdentity(curve, prng)
+        require.NoError(t, err)
+        require.NotNil(t, result)
+        require.False(t, result.IsOpIdentity())
+    })
+}
+```
+
+**Naming convention**: `*_prop_test.go`
+
+<Note>
+  Property tests are excellent for finding edge cases and validating mathematical properties that should hold for all inputs.
+</Note>
+
+### Smoke Tests
+
+Smoke tests verify type constraints and interface compliance without runtime execution:
+
+```go
+func _[
+    P curves.Point[P, B, S],
+    B algebra.PrimeFieldElement[B],
+    S algebra.PrimeFieldElement[S],
+]() {
+    var (
+        _ signatures.Scheme[
+            *ecdsa.PrivateKey[P, B, S],
+            *ecdsa.PublicKey[P, B, S],
+            []byte,
+            *ecdsa.Signature[S],
+            *ecdsa.KeyGenerator[P, B, S],
+            *ecdsa.Signer[P, B, S],
+            *ecdsa.Verifier[P, B, S],
+        ] = (*ecdsa.Scheme[P, B, S])(nil)
+    )
+}
+```
+
+**Naming convention**: `*_smoke_test.go`
+
+<Info>
+  Smoke tests ensure that generic types properly implement required interfaces. They're checked at compile time.
+</Info>
+
+### Test Vectors
+
+Test vectors from standards and reference implementations ensure interoperability:
+
+```go
+func Test_RFC6979(t *testing.T) {
+    t.Parallel()
+    
+    type testVector struct {
+        message string
+        hashId  crypto.Hash
+        r       string
+        s       string
+    }
+    
+    testVectors := []testVector{
+        {
+            message: "sample",
+            hashId:  crypto.SHA256,
+            r:       "EFD48B2AACB6A8FD1140DD9CD45E81D69D2C877B56AAF991C34D0EA84EAF3716",
+            s:       "F7CB1C942D657C41D436C7A1B6E29F65F3E900DBB9AFF4064DC4AB2F843ACDA8",
+        },
+        // More test vectors...
+    }
+    
+    for _, v := range testVectors {
+        suite, err := ecdsa.NewDeterministicSuite(curve, v.hashId)
+        require.NoError(t, err)
+        // Verify signature matches test vector...
+    }
+}
+```
+
+**Naming convention**: `*_vectors_test.go` or included in `*_test.go`
+
+## Running Tests
+
+### Quick Commands
+
+```bash
+# Run all tests
+make test
+
+# Run tests with race detector
+make test-race
+
+# Run benchmarks
+make bench
+
+# Generate coverage report
+make coverage
+```
+
+<Note>
+  The Makefile targets automatically build BoringSSL and inject the required CGO flags.
+</Note>
+
+### Package-Specific Tests
+
+To run tests for a specific package, you must provide CGO flags:
+
+```bash
+CGO_CFLAGS="-I$(pwd)/thirdparty/boringssl/include" \
+CGO_LDFLAGS="-L$(pwd)/thirdparty/boringssl/build -lcrypto" \
+go test ./pkg/hashing/...
+```
+
+<Tip>
+  If you built BoringSSL with a `BUILD_PREFIX` (e.g., `docker-`), update the path:
+  `thirdparty/boringssl/${BUILD_PREFIX}build`
+</Tip>
+
+### Running Specific Tests
+
+```bash
+# Run specific test by name
+CGO_CFLAGS="-I$(pwd)/thirdparty/boringssl/include" \
+CGO_LDFLAGS="-L$(pwd)/thirdparty/boringssl/build -lcrypto" \
+go test ./pkg/signatures/ecdsa -run TestHappyPath
+
+# Run tests matching pattern
+go test ./... -run ".*Property$"
+
+# Verbose output
+go test ./pkg/signatures/ecdsa -v
+```
+
+### Test with Race Detection
+
+The race detector helps find concurrency issues:
+
+```bash
+make test-race
+
+# Or for specific packages
+CGO_CFLAGS="-I$(pwd)/thirdparty/boringssl/include" \
+CGO_LDFLAGS="-L$(pwd)/thirdparty/boringssl/build -lcrypto" \
+go test -race ./pkg/...
+```
+
+<Warning>
+  Race detection adds significant overhead. Tests will run **5-10x slower**.
+</Warning>
+
+## Coverage
+
+Generate and view test coverage:
+
+```bash
+# Generate coverage report
+make coverage
+
+# View as HTML
+go tool cover -html=coverage.out -o coverage.html
+open coverage.html
+
+# View in terminal
+go tool cover -func=coverage.out
+```
+
+### Coverage by Package
+
+```bash
+# Generate coverage for specific package
+CGO_CFLAGS="-I$(pwd)/thirdparty/boringssl/include" \
+CGO_LDFLAGS="-L$(pwd)/thirdparty/boringssl/build -lcrypto" \
+go test ./pkg/signatures/ecdsa -coverprofile=coverage.out
+
+go tool cover -func=coverage.out
+```
+
+<Tip>
+  Aim for **>80% coverage** for critical cryptographic code, but remember that high coverage doesn't guarantee correctness.
+</Tip>
+
+## Benchmarking
+
+Benchmarks measure performance and detect regressions:
+
+```bash
+# Run all benchmarks
+make bench
+
+# Run benchmarks for specific package
+CGO_CFLAGS="-I$(pwd)/thirdparty/boringssl/include" \
+CGO_LDFLAGS="-L$(pwd)/thirdparty/boringssl/build -lcrypto" \
+go test ./pkg/hashing/... -bench=. -run=^$
+
+# Run with memory stats
+go test ./pkg/... -bench=. -benchmem -run=^$
+```
+
+### Writing Benchmarks
+
+Benchmark files use the naming convention `*_bench_test.go` or are in `*_test.go`:
+
+```go
+func BenchmarkScalarMul(b *testing.B) {
+    curve := k256.NewCurve()
+    prng := pcg.NewRandomised()
+    scalar, _ := curve.ScalarField().Random(prng)
+    point := curve.Generator()
+    
+    b.ResetTimer()
+    b.ReportAllocs()
+    
+    for i := 0; i < b.N; i++ {
+        _ = curve.ScalarMul(scalar, point)
+    }
+}
+```
+
+<Note>
+  Call `b.ResetTimer()` after setup to exclude initialization from benchmark timing.
+</Note>
+
+## Test Organization
+
+### File Naming Conventions
+
+| Test Type | File Pattern | Example |
+|-----------|--------------|----------|
+| Unit tests | `*_test.go` | `ecdsa_test.go` |
+| Property tests | `*_prop_test.go` | `polynomial_prop_test.go` |
+| Smoke tests | `*_smoke_test.go` | `ecdsa_smoke_test.go` |
+| Benchmarks | `*_bench_test.go` | `algebrautils_bench_test.go` |
+| Test vectors | `*_vectors_test.go` | `mina_vectors_test.go` |
+
+### Package Structure
+
+Tests are organized alongside the code they test:
+
+```
+pkg/signatures/ecdsa/
+├── ecdsa.go              # Implementation
+├── ecdsa_test.go         # Unit tests
+├── ecdsa_smoke_test.go   # Smoke tests
+└── signer.go             # More implementation
+```
+
+<Tip>
+  Use `package <name>_test` for black-box testing to ensure you only test the public API.
+</Tip>
+
+## Testing Best Practices
+
+### 1. Test Public APIs
+
+```go
+// Good: Test public API (black-box testing)
+package ecdsa_test
+
+import "github.com/bronlabs/bron-crypto/pkg/signatures/ecdsa"
+
+func TestPublicAPI(t *testing.T) {
+    // Only access exported functions and types
+}
+```
+
+### 2. Use Table-Driven Tests
+
+```go
+func TestMultipleCases(t *testing.T) {
+    tests := []struct {
+        name     string
+        input    []byte
+        expected string
+    }{
+        {"empty", []byte{}, "expected1"},
+        {"simple", []byte{1, 2, 3}, "expected2"},
+    }
+    
+    for _, tt := range tests {
+        t.Run(tt.name, func(t *testing.T) {
+            result := myFunction(tt.input)
+            require.Equal(t, tt.expected, result)
+        })
+    }
+}
+```
+
+### 3. Test Error Conditions
+
+```go
+func TestErrorHandling(t *testing.T) {
+    // Test invalid inputs
+    _, err := NewPublicKey(nil)
+    require.Error(t, err)
+    require.Contains(t, err.Error(), "nil point")
+    
+    // Test boundary conditions
+    _, err = NewPrivateKey(zeroScalar, validPublicKey)
+    require.Error(t, err)
+}
+```
+
+### 4. Use Subtests for Organization
+
+```go
+func TestSignatureScheme(t *testing.T) {
+    t.Run("KeyGeneration", func(t *testing.T) {
+        // Key generation tests
+    })
+    
+    t.Run("Signing", func(t *testing.T) {
+        // Signing tests
+    })
+    
+    t.Run("Verification", func(t *testing.T) {
+        // Verification tests
+    })
+}
+```
+
+### 5. Verify Cryptographic Properties
+
+```go
+func TestCryptographicInvariants(t *testing.T) {
+    // Test additive identity
+    point := curve.Generator()
+    identity := curve.Identity()
+    result := curve.Add(point, identity)
+    require.True(t, point.Equal(result))
+    
+    // Test multiplicative identity
+    one := curve.ScalarField().One()
+    result = curve.ScalarMul(one, point)
+    require.True(t, point.Equal(result))
+}
+```
+
+## Test Utilities
+
+### Common Test Helpers
+
+Bron Crypto provides utility functions for testing:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/base/utils/algebrautils"
+
+// Generate random non-identity element
+point, err := algebrautils.RandomNonIdentity(curve, prng)
+
+// Generate random scalar
+scalar, err := curve.ScalarField().Random(prng)
+```
+
+### PRNG for Testing
+
+Use the PCG PRNG for fast, deterministic tests:
+
+```go
+import "github.com/bronlabs/bron-crypto/pkg/base/prng/pcg"
+
+// Random seed (for property tests)
+prng := pcg.NewRandomised()
+
+// Deterministic seed (for reproducible tests)
+prng := pcg.NewSeeded(12345)
+```
+
+<Warning>
+  **Never use** `pcg` (non-cryptographic PRNG) in production code. It's only for testing.
+</Warning>
+
+## Continuous Integration
+
+Tests run automatically in CI on every pull request:
+
+```yaml
+# Example CI configuration
+steps:
+  - name: Build BoringSSL
+    run: make build-boringssl
+    
+  - name: Run tests
+    run: make test
+    
+  - name: Run race detector
+    run: make test-race
+    
+  - name: Run benchmarks
+    run: make bench
+    
+  - name: Check coverage
+    run: |
+      make coverage
+      go tool cover -func=coverage.out
+```
+
+## Debugging Tests
+
+### Verbose Output
+
+```bash
+go test -v ./pkg/signatures/ecdsa
+```
+
+### Print Debugging
+
+```go
+func TestDebug(t *testing.T) {
+    t.Log("Debug information")
+    t.Logf("Value: %v", value)
+    
+    // These only print on failure or with -v
+}
+```
+
+### Debugging with Delve
+
+```bash
+# Install delve
+go install github.com/go-delve/delve/cmd/dlv@latest
+
+# Debug a test
+CGO_CFLAGS="-I$(pwd)/thirdparty/boringssl/include" \
+CGO_LDFLAGS="-L$(pwd)/thirdparty/boringssl/build -lcrypto" \
+dlv test ./pkg/signatures/ecdsa -- -test.run TestHappyPath
+```
+
+## Additional Resources
+
+<CardGroup cols={2}>
+  <Card title="TESTING.md" icon="file-lines" href="https://github.com/bronlabs/bron-crypto/blob/main/TESTING.md">
+    Testing documentation in the source repository
+  </Card>
+  <Card title="Go Testing" icon="golang" href="https://pkg.go.dev/testing">
+    Official Go testing package documentation
+  </Card>
+  <Card title="Rapid (Property Testing)" icon="bolt" href="https://pkg.go.dev/pgregory.net/rapid">
+    Property-based testing library used by Bron Crypto
+  </Card>
+  <Card title="Performance Guide" icon="gauge-high" href="/advanced/performance">
+    Learn about performance optimization and benchmarking
+  </Card>
+</CardGroup>

@@ -1,0 +1,144 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Bron Crypto",
+  "projectDescription": "Advanced cryptography library for multi-party computation, threshold signatures, and zero-knowledge proofs",
+  "theme": "aspen",
+  "primaryColor": "#0f0b1d",
+  "lightColor": "#bba8ea",
+  "darkColor": "#7c7c9c",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/architecture",
+              "concepts/security-model",
+              "concepts/threshold-cryptography"
+            ]
+          },
+          {
+            "group": "Threshold Signatures",
+            "pages": [
+              "threshold-signatures/overview",
+              "threshold-signatures/tschnorr",
+              "threshold-signatures/tecdsa",
+              "threshold-signatures/tbls"
+            ]
+          },
+          {
+            "group": "MPC Primitives",
+            "pages": [
+              "mpc/secret-sharing",
+              "mpc/distributed-key-generation",
+              "mpc/oblivious-transfer",
+              "mpc/refresh-recovery"
+            ]
+          },
+          {
+            "group": "Cryptographic Primitives",
+            "pages": [
+              "primitives/commitments",
+              "primitives/encryption",
+              "primitives/signatures",
+              "primitives/hashing"
+            ]
+          },
+          {
+            "group": "Zero-Knowledge Proofs",
+            "pages": [
+              "proofs/sigma-protocols",
+              "proofs/compilers",
+              "proofs/composition"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "advanced/security",
+              "advanced/performance",
+              "advanced/testing",
+              "advanced/contributing"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "MPC",
+            "pages": [
+              "api/mpc/tsig",
+              "api/mpc/sharing",
+              "api/mpc/dkg",
+              "api/mpc/ot"
+            ]
+          },
+          {
+            "group": "Primitives",
+            "pages": [
+              "api/commitments",
+              "api/encryption",
+              "api/signatures",
+              "api/proofs"
+            ]
+          },
+          {
+            "group": "Base",
+            "pages": [
+              "api/base/curves",
+              "api/base/algebra",
+              "api/base/number-theory"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Threshold Schnorr signatures (Lindell22)",
+    "Threshold ECDSA with multiple variants (DKLs23, Lindell17)",
+    "Threshold BLS signatures (Boldyreva02)",
+    "Distributed Key Generation (DKG)",
+    "Secret sharing with flexible access structures",
+    "Oblivious Transfer and extensions",
+    "Sigma protocols with multiple compilers (Fiat-Shamir, Fischlin)",
+    "Pedersen and hash-based commitments",
+    "Paillier homomorphic encryption",
+    "Modular cryptographic primitives built on side-channel resistant foundations"
+  ],
+  "publicApiSurface": [
+    "pkg/mpc/tsig/tschnorr/lindell22",
+    "pkg/mpc/tsig/tecdsa/dkls23",
+    "pkg/mpc/tsig/tecdsa/lindell17",
+    "pkg/mpc/tsig/tbls/boldyreva02",
+    "pkg/mpc/sharing",
+    "pkg/mpc/dkg",
+    "pkg/commitments/pedersen",
+    "pkg/commitments/hash",
+    "pkg/encryption/paillier",
+    "pkg/encryption/hpke",
+    "pkg/proofs/sigma",
+    "pkg/proofs/sigma/compiler/fiatshamir",
+    "pkg/proofs/sigma/compiler/fischlin",
+    "pkg/ot/base",
+    "pkg/ot/extension",
+    "pkg/signatures/schnorrlike",
+    "pkg/signatures/ecdsa",
+    "pkg/signatures/bls",
+    "pkg/base/curves",
+    "pkg/base/algebra",
+    "pkg/base/nt"
+  ]
+}
